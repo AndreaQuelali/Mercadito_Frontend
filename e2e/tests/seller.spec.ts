@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { API, getProduct, registerViaApi, seedProduct, unique } from '../support/api';
+import { API, TINY_PNG, getProduct, registerViaApi, seedProduct, unique } from '../support/api';
 import { loginViaUi } from '../support/ui';
 
 test.describe('Selling', () => {
@@ -25,7 +25,9 @@ test.describe('Selling', () => {
     await page.locator('input[name="price"]').fill('18.5');
     await page.locator('select[name="unit"]').selectOption('kilogramo');
     await page.locator('input[name="stock"]').fill('30');
-    await page.locator('input[name="image"]').fill('https://example.com/queso.jpg');
+    // The photo is uploaded from the device (SPEC 14): preview first, then publish
+    await page.locator('#pf-image').setInputFiles({ name: 'queso.png', mimeType: 'image/png', buffer: TINY_PNG });
+    await expect(page.getByAltText('Vista previa de la foto del producto')).toHaveAttribute('src', /\/uploads\/.+\.webp$/);
     await page.getByRole('button', { name: 'Publicar' }).click();
 
     // It shows up in the store...

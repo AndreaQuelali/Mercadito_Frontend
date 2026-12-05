@@ -3,6 +3,8 @@ import { API, authHeader, loginViaApi, registerViaApi, seedProduct, unique } fro
 
 // The backend runs with EMBEDDINGS_PROVIDER=fake and SEARCH_RATE_LIMIT_PER_MIN=8 (playwright.config.ts)
 const RATE_LIMIT = 8;
+// ...and SEARCH_RATE_LIMIT_PER_MIN_IP=4 for visitors
+const VISITOR_LIMIT = 4;
 
 interface SearchItem {
   id: number;
@@ -10,6 +12,10 @@ interface SearchItem {
   stock: number;
   score: number;
 }
+
+/** Each visitor test uses its own IP (the backend trusts X-Forwarded-For in e2e) so limits never collide */
+let nextIp = 10;
+const visitorIp = () => ({ 'X-Forwarded-For': `203.0.113.${nextIp++ % 250}` });
 
 async function searchAs(
   request: APIRequestContext,
@@ -80,14 +86,30 @@ test.describe('Semantic product search (API)', () => {
     expect(ids).not.toContain(verdura.id);
   });
 
-  test('without a session it answers 401, and an empty or oversized q answers 400', async ({ request }) => {
-    const anonymous = await request.get(`${API}/product/search`, { params: { q: 'pan' } });
-    expect(anonymous.status()).toBe(401);
+  test('a visitor without a session can search, and an empty or oversized q answers 400', async ({ request }) => {
+    const anonymous = await request.get(`${API}/product/search`, { params: { q: 'pan' }, headers: visitorIp() });
+    expect(anonymous.status()).toBe(200);
 
     const token = await newBuyerToken(request);
     expect((await searchAs(request, token, { q: '' })).status()).toBe(400);
     expect((await searchAs(request, token, { q: 'x'.repeat(201) })).status()).toBe(400);
     expect((await searchAs(request, token, { q: 'pan', limit: 26 })).status()).toBe(400);
+  });
+
+  test('a visitor is limited per IP with a stricter limit, and a session on that IP is not affected', async ({ request }) => {
+    const headers = visitorIp();
+    for (let i = 0; i < VISITOR_LIMIT; i++) {
+      expect((await request.get(`${API}/product/search`, { params: { q: 'pan' }, headers })).status(), `search ${i + 1}`).toBe(200);
+    }
+    const blocked = await request.get(`${API}/product/search`, { params: { q: 'pan' }, headers });
+    expect(blocked.status()).toBe(429);
+    expect(Number(blocked.headers()['retry-after'])).toBeGreaterThan(0);
+
+    // Another IP is not affected, and neither is a logged-in user on the blocked IP (they have their own limit)
+    expect((await request.get(`${API}/product/search`, { params: { q: 'pan' }, headers: visitorIp() })).status()).toBe(200);
+    const token = await newBuyerToken(request);
+    const asUser = await request.get(`${API}/product/search`, { params: { q: 'pan' }, headers: { ...headers, ...authHeader(token) } });
+    expect(asUser.status()).toBe(200);
   });
 
   test('it answers 429 with Retry-After past the per-minute limit', async ({ request }) => {

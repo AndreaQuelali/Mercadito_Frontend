@@ -5,6 +5,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { ProductService, ProductCategory, ProductUnit } from '../../services/products.service';
 import { AuthService } from '../../services/auth.service';
 import { SellerService } from '../../services/seller.service';
+import { UiImageUploadComponent } from '../../components/ui/ui-image-upload.component';
 
 const CATEGORY_OPTIONS: { value: ProductCategory; label: string }[] = [
   { value: 'verduras', label: 'Verduras' },
@@ -24,7 +25,7 @@ const UNIT_OPTIONS: { value: ProductUnit; label: string }[] = [
 @Component({
   selector: 'app-product-form',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink],
+  imports: [CommonModule, FormsModule, RouterLink, UiImageUploadComponent],
   template: `
   <main class="ui-page max-w-4xl">
     <p *ngIf="!auth.canManageStore()" class="ui-alert-warn mb-6">
@@ -68,15 +69,21 @@ const UNIT_OPTIONS: { value: ProductUnit; label: string }[] = [
         <span class="ui-label">Stock disponible</span>
         <input id="pf-stock" [(ngModel)]="model.stock" name="stock" type="number" min="0" class="ui-field" required />
       </label>
-      <label class="block">
-        <span class="ui-label">URL de la imagen</span>
-        <input id="pf-image" [(ngModel)]="model.image" name="image" type="url" placeholder="https://..." class="ui-field" required />
-      </label>
+      <div class="md:col-span-2">
+        <ui-image-upload
+          inputId="pf-image"
+          label="Foto del producto"
+          previewAlt="Vista previa de la foto del producto"
+          [value]="model.image"
+          (valueChange)="model.image = $event"
+          (busyChange)="uploading.set($event)"
+        />
+      </div>
 
       <p *ngIf="errorMsg()" class="md:col-span-2 ui-alert-error" role="alert">{{ errorMsg() }}</p>
 
       <div class="md:col-span-2 flex flex-wrap items-center gap-3 pt-2">
-        <button id="pf-submit" type="submit" [disabled]="saving()" class="ui-btn">
+        <button id="pf-submit" type="submit" [disabled]="saving() || uploading()" class="ui-btn">
           <span *ngIf="saving()" class="h-4 w-4 border-2 border-current border-t-transparent rounded-full animate-spin"></span>
           {{ isEdit ? 'Guardar cambios' : 'Publicar' }}
         </button>
@@ -100,6 +107,8 @@ export class ProductFormComponent implements OnInit {
   editId: number | null = null;
   loading = signal(false);
   saving = signal(false);
+  /** A photo is being uploaded: publishing waits for its URL */
+  uploading = signal(false);
   errorMsg = signal<string | null>(null);
 
   model = {
@@ -151,6 +160,10 @@ export class ProductFormComponent implements OnInit {
   onSubmit() {
     if (!this.auth.canManageStore()) return;
     const { name, description, price, unit, stock, category, image } = this.model;
+    if (!image) {
+      this.errorMsg.set('Sube una foto del producto.');
+      return;
+    }
     this.saving.set(true);
     this.errorMsg.set(null);
 

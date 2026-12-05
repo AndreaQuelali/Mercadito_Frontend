@@ -1,3 +1,4 @@
+import { UiImageUploadComponent } from '../../components/ui/ui-image-upload.component';
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -8,7 +9,7 @@ import { ToastService } from '../../services/toast.service';
 @Component({
   selector: 'app-seller-settings',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink],
+  imports: [CommonModule, FormsModule, RouterLink, UiImageUploadComponent],
   template: `
   <main class="ui-page max-w-2xl">
     <header class="space-y-3 mb-8">
@@ -35,10 +36,14 @@ import { ToastService } from '../../services/toast.service';
         <span class="ui-label">Ubicación</span>
         <input id="st-location" [(ngModel)]="model.location" name="location" type="text" class="ui-field" />
       </label>
-      <label class="block">
-        <span class="ui-label">URL del logo o avatar</span>
-        <input id="st-avatar" [(ngModel)]="model.avatarUrl" name="avatarUrl" type="url" class="ui-field" />
-      </label>
+      <ui-image-upload
+        inputId="st-avatar"
+        label="Logo o avatar del puesto"
+        previewAlt="Vista previa del logo"
+        [value]="model.avatarUrl"
+        (valueChange)="model.avatarUrl = $event"
+        (busyChange)="uploading.set($event)"
+      />
 
       <fieldset class="space-y-4 border-t-2 border-dotted border-text-main pt-5" id="st-payments">
         <legend class="ui-h2">Cobro</legend>
@@ -51,10 +56,14 @@ import { ToastService } from '../../services/toast.service';
           <span>Acepto QR o transferencia</span>
         </label>
         <ng-container *ngIf="model.acceptsQr">
-          <label class="block">
-            <span class="ui-label">URL de tu imagen de QR</span>
-            <input id="st-qr-url" [(ngModel)]="model.paymentQrUrl" name="paymentQrUrl" type="url" class="ui-field" placeholder="https://..." />
-          </label>
+          <ui-image-upload
+            inputId="st-qr-url"
+            label="Tu imagen de QR"
+            previewAlt="Vista previa del QR de cobro"
+            [value]="model.paymentQrUrl"
+            (valueChange)="model.paymentQrUrl = $event"
+            (busyChange)="uploading.set($event)"
+          />
           <label class="block">
             <span class="ui-label">Instrucciones de pago</span>
             <textarea id="st-pay-instr" [(ngModel)]="model.paymentInstructions" name="paymentInstructions" rows="3" maxlength="500" class="ui-field"
@@ -66,7 +75,7 @@ import { ToastService } from '../../services/toast.service';
 
       <p *ngIf="errorMsg()" class="ui-alert-error" role="alert">{{ errorMsg() }}</p>
 
-      <button id="st-submit" type="submit" [disabled]="saving()" class="ui-btn">
+      <button id="st-submit" type="submit" [disabled]="saving() || uploading()" class="ui-btn">
         <span *ngIf="saving()" class="h-4 w-4 border-2 border-current border-t-transparent rounded-full animate-spin"></span>
         Guardar cambios
       </button>
@@ -82,6 +91,8 @@ export class SellerSettingsComponent implements OnInit {
   loading = signal(true);
   saving = signal(false);
   errorMsg = signal<string | null>(null);
+  /** An image is being uploaded: saving waits for its URL */
+  uploading = signal(false);
 
   model = {
     businessName: '',

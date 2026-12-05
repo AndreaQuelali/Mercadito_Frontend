@@ -1,3 +1,4 @@
+import { UiImageUploadComponent } from '../../components/ui/ui-image-upload.component';
 import { Component, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -8,7 +9,7 @@ import { ToastService } from '../../services/toast.service';
 @Component({
   selector: 'app-seller-onboarding',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink],
+  imports: [CommonModule, FormsModule, RouterLink, UiImageUploadComponent],
   template: `
   <main class="ui-page max-w-2xl">
     <h1 class="ui-title">Quiero vender</h1>
@@ -27,15 +28,19 @@ import { ToastService } from '../../services/toast.service';
         <span class="ui-label">Ubicación</span>
         <input id="onb-location" [(ngModel)]="model.location" name="location" type="text" class="ui-field" placeholder="Pasillo 3, puesto 12" />
       </label>
-      <label class="block">
-        <span class="ui-label">URL del logo o avatar</span>
-        <input id="onb-avatar" [(ngModel)]="model.avatarUrl" name="avatarUrl" type="url" class="ui-field" placeholder="https://..." />
-      </label>
+      <ui-image-upload
+        inputId="onb-avatar"
+        label="Logo o avatar del puesto (opcional)"
+        previewAlt="Vista previa del logo"
+        [value]="model.avatarUrl"
+        (valueChange)="model.avatarUrl = $event"
+        (busyChange)="uploading.set($event)"
+      />
 
       <p *ngIf="errorMsg()" class="ui-alert-error" role="alert">{{ errorMsg() }}</p>
 
       <div class="flex flex-wrap items-center gap-3 pt-2">
-        <button id="onb-submit" type="submit" [disabled]="saving() || !model.businessName.trim()" class="ui-btn">
+        <button id="onb-submit" type="submit" [disabled]="saving() || uploading() || !model.businessName.trim()" class="ui-btn">
           <span *ngIf="saving()" class="h-4 w-4 border-2 border-current border-t-transparent rounded-full animate-spin"></span>
           Crear mi puesto
         </button>
@@ -51,6 +56,8 @@ export class SellerOnboardingComponent {
   private toast = inject(ToastService);
 
   saving = signal(false);
+  /** An image is being uploaded: creating the store waits for its URL */
+  uploading = signal(false);
   errorMsg = signal<string | null>(null);
 
   model = {
