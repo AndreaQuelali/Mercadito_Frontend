@@ -1,6 +1,7 @@
 import { Injectable, inject, OnDestroy } from '@angular/core';
 import { AuthService } from './auth.service';
 import { ToastService } from './toast.service';
+import { NotificationService } from './notification.service';
 import { environment } from '../../environments/environment';
 
 // Minimal Socket.IO client interface — no package required, uses CDN in index.html
@@ -17,11 +18,19 @@ interface SocketIOClient {
 export class SocketService implements OnDestroy {
   private auth = inject(AuthService);
   private toast = inject(ToastService);
+  private notifications = inject(NotificationService);
   private socket: SocketIOClient | null = null;
+
+  private retries = 0;
 
   connect(): void {
     if (this.socket?.connected) return;
-    if (typeof io === 'undefined') return; // Socket.IO CDN not loaded yet
+    if (typeof io === 'undefined') {
+      // The Socket.IO script comes from a CDN after the page loads: try again shortly
+      if (this.retries++ < 10) setTimeout(() => this.connect(), 1000);
+      return;
+    }
+    this.retries = 0;
 
     const token = this.auth.getToken();
     if (!token) return;
@@ -48,6 +57,8 @@ export class SocketService implements OnDestroy {
       if (user) {
         this.socket!.emit('register', user.sub);
       }
+      // Anything that arrived while the socket was down is in the history: catch up (SPEC 17)
+      this.notifications.refresh();
     });
 
     this.socket.on('order:status', (data: unknown) => {
@@ -92,6 +103,13 @@ export class SocketService implements OnDestroy {
       const d = data as { name: string; rating: number };
       this.toast.info(`Nueva reseña de ${d.rating}★ en "${d.name}"`);
     });
+
+    // Every event is also in the notification center: update the bell (SPEC 17)
+    for (const type of ['order:status', 'order:new', 'stock:low', 'review:new', 'payment:proof', 'payment:confirmed', 'payment:rejected']) {
+      this.socket.on(type, () => this.notifications.onIncoming());
+    }
+    // Another open tab read something: show the same counter here
+    this.socket.on('notifications:read', () => this.notifications.onReadElsewhere());
   }
 
   disconnect(): void {

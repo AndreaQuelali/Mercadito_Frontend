@@ -6,11 +6,12 @@ import { AuthService } from '../../services/auth.service';
 import { CartService } from '../../services/cart.service';
 import { UiLogoComponent } from '../ui/ui-logo.component';
 import { ThemeService } from '../../services/theme.service';
+import { NotificationBellComponent } from '../notification-bell/notification-bell.component';
 
 @Component({
   selector: 'app-header',
   standalone: true,
-  imports: [CommonModule, RouterLink, RouterLinkActive, UiLogoComponent],
+  imports: [CommonModule, RouterLink, RouterLinkActive, UiLogoComponent, NotificationBellComponent],
   template: `
   <header class="app-header">
     <div class="app-header__inner">
@@ -56,6 +57,8 @@ import { ThemeService } from '../../services/theme.service';
             class="nav-text hidden-sm"
           >Mis pedidos</a>
 
+          <app-notification-bell></app-notification-bell>
+
           <a routerLink="/cart" class="icon-btn" aria-label="Carrito">
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="h-5 w-5">
               <path d="M2.25 2.25a.75.75 0 0 0 0 1.5H4.5l.401 1.605 1.2 4.8A2.25 2.25 0 0 0 7.875 11.25h8.4a2.25 2.25 0 0 0 2.174-1.644l1.101-4.141A.75.75 0 0 0 18.825 4.5H6.226l-.3-1.2A1.5 1.5 0 0 0 4.5 2.25H2.25Z"/>
@@ -96,6 +99,10 @@ import { ThemeService } from '../../services/theme.service';
               <a routerLink="/orders" class="only-sm" (click)="closeMenu()">
                 <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M7.502 6h7.128A3.375 3.375 0 0 1 18 9.375v9.375a3 3 0 0 0 3-3V6.108c0-1.505-1.125-2.811-2.664-2.94A3 3 0 0 0 15 1.5h-1.5a3 3 0 0 0-2.663 1.618C8.662 3.295 7.554 4.542 7.502 6ZM13.5 3A1.5 1.5 0 0 0 12 4.5h4.5A1.5 1.5 0 0 0 15 3h-1.5Z" clip-rule="evenodd"/><path fill-rule="evenodd" d="M3 9.375C3 8.339 3.84 7.5 4.875 7.5h9.75c1.036 0 1.875.84 1.875 1.875v11.25c0 1.035-.84 1.875-1.875 1.875h-9.75A1.875 1.875 0 0 1 3 20.625V9.375Z" clip-rule="evenodd"/></svg>
                 Mis pedidos
+              </a>
+              <a routerLink="/account" id="menu-account" (click)="closeMenu()">
+                <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M7.5 6a4.5 4.5 0 1 1 9 0 4.5 4.5 0 0 1-9 0ZM3.751 20.105a8.25 8.25 0 0 1 16.498 0 .75.75 0 0 1-.437.695A18.683 18.683 0 0 1 12 22.5c-2.786 0-5.433-.608-7.812-1.7a.75.75 0 0 1-.437-.695Z" clip-rule="evenodd"/></svg>
+                Mi cuenta
               </a>
               <hr class="menu-sep">
               <button type="button" class="user-menu__logout" (click)="auth.logout()">

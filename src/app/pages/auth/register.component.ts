@@ -100,6 +100,16 @@ import {
           (blurred)="onBlur('confirmPassword')"
         ></ui-field>
 
+        <label class="flex items-start gap-2 text-sm text-text-muted">
+          <input type="checkbox" name="acceptTerms" [(ngModel)]="acceptTerms" class="mt-1" />
+          <span>
+            Acepto los
+            <a routerLink="/terminos" target="_blank" class="text-link underline">términos y condiciones</a>
+            y la
+            <a routerLink="/privacidad" target="_blank" class="text-link underline">política de privacidad</a>.
+          </span>
+        </label>
+
         <ui-alert *ngIf="errorMsg()" tone="error">{{ errorMsg() }}</ui-alert>
         <ui-alert *ngIf="successMsg()" tone="success">{{ successMsg() }}</ui-alert>
 
@@ -108,7 +118,7 @@ import {
           variant="primary"
           [fullWidth]="true"
           [loading]="loading()"
-          [disabled]="!formValid()"
+          [disabled]="!formValid() || !acceptTerms"
         >
           {{ loading() ? 'Creando…' : 'Crear cuenta' }}
         </ui-button>
@@ -130,6 +140,7 @@ export class RegisterComponent implements OnInit {
   email = '';
   password = '';
   confirmPassword = '';
+  acceptTerms = false;
   loading = signal(false);
   errorMsg = signal<string | null>(null);
   successMsg = signal<string | null>(null);
@@ -208,6 +219,10 @@ export class RegisterComponent implements OnInit {
     this.fieldErrors.set(errors);
     this.refreshFormValid();
     if (hasFieldErrors(errors)) return;
+    if (!this.acceptTerms) {
+      this.errorMsg.set('Debes aceptar los términos y la política de privacidad.');
+      return;
+    }
 
     this.loading.set(true);
     this.auth
@@ -215,7 +230,8 @@ export class RegisterComponent implements OnInit {
         this.firstName.trim(),
         this.lastName.trim(),
         this.email.trim(),
-        this.password
+        this.password,
+        this.acceptTerms
       )
       .subscribe({
         next: () => {

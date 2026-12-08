@@ -5,11 +5,12 @@ import { filter } from 'rxjs/operators';
 import { AuthService } from '../../services/auth.service';
 import { SellerService } from '../../services/seller.service';
 import { UiLogoComponent } from '../../components/ui/ui-logo.component';
+import { NotificationBellComponent } from '../../components/notification-bell/notification-bell.component';
 
 @Component({
   selector: 'app-seller-shell',
   standalone: true,
-  imports: [CommonModule, RouterLink, RouterLinkActive, RouterOutlet, UiLogoComponent],
+  imports: [CommonModule, RouterLink, RouterLinkActive, RouterOutlet, UiLogoComponent, NotificationBellComponent],
   templateUrl: './seller-shell.component.html',
   styleUrls: ['./seller-shell.component.css'],
 })

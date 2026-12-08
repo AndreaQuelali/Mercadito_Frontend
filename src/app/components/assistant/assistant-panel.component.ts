@@ -113,6 +113,7 @@ import { AssistantProductCardComponent } from './assistant-product-card.componen
         <h3 class="ui-h2 mt-1 !text-2xl">Antes de empezar</h3>
         <p class="m-0 max-w-[30ch] text-[15px] text-text-muted">
           Tus mensajes se envían a OpenAI para generar las respuestas del asistente.
+          <a routerLink="/privacidad" target="_blank" class="ui-link">Política de privacidad</a>
         </p>
         <button id="assistant-notice-accept" type="button" class="ui-btn mt-2.5 !px-8" (click)="acceptNotice()">
           Entendido
@@ -254,6 +255,7 @@ import { AssistantProductCardComponent } from './assistant-product-card.componen
 
       <p id="assistant-privacy-line" class="m-0 flex-none px-5 pb-3.5 pt-1 text-center text-[13px] text-text-muted">
         Tus mensajes se envían a OpenAI para generar las respuestas.
+        <a routerLink="/privacidad" target="_blank" class="ui-link">Privacidad</a>
       </p>
     </section>
   `,
