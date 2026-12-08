@@ -26,7 +26,7 @@ export function newUser(prefix = 'user'): TestUser {
 
 /** Creates the account through the API (faster than the form when registering is not the point) */
 export async function registerViaApi(request: APIRequestContext, user = newUser()): Promise<TestUser> {
-  const res = await request.post(`${API}/auth/register`, { data: user });
+  const res = await request.post(`${API}/auth/register`, { data: { ...user, acceptTerms: true } });
   expect(res.status(), 'register').toBe(201);
   return user;
 }
@@ -138,4 +138,23 @@ export async function checkoutViaApi(
   }
   const res = await request.post(`${API}/cart/checkout`, { headers: authHeader(buyerToken), data: body });
   return { status: res.status(), json: await res.json() };
+}
+
+/** A real 4x4 PNG (the server checks the bytes, not the name) */
+export const TINY_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAEUlEQVQImWM4Y8wARwgWXg4Aq2MP8XQNWi8AAAAASUVORK5CYII=',
+  'base64'
+);
+
+/**
+ * Makes an existing account an admin. The API has no way to do it (on purpose), so the test
+ * writes straight into the disposable e2e database. Log in again afterwards: the role travels in the token.
+ */
+export function promoteToAdmin(email: string) {
+  const sql = `UPDATE "User" SET "role" = 'admin' WHERE "email" = '${email.replace(/'/g, "''")}'`;
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const { execFileSync } = require('child_process') as typeof import('child_process');
+  execFileSync('docker', ['exec', 'mercadito-e2e-postgres', 'psql', '-U', 'e2e', '-d', 'mercadito_e2e', '-c', sql], {
+    stdio: 'pipe',
+  });
 }

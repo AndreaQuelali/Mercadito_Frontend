@@ -11,8 +11,11 @@ function loginTree(router: Router, returnUrl?: string) {
 export const authGuard: CanActivateFn = (_route: ActivatedRouteSnapshot, state: RouterStateSnapshot) => {
   const auth = inject(AuthService);
   const router = inject(Router);
-  if (auth.isLoggedIn()) return true;
-  return loginTree(router, state.url);
+  if (!auth.isLoggedIn()) return loginTree(router, state.url);
+  if (auth.currentUser()?.termsAccepted === false && !state.url.startsWith('/accept-terms')) {
+    return router.createUrlTree(['/accept-terms'], { queryParams: { returnUrl: state.url } });
+  }
+  return true;
 };
 
 /** Requires an existing Seller profile (active or suspended). */

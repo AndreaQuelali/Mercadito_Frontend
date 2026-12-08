@@ -8,6 +8,7 @@ interface FakeAuth {
   loggedIn: boolean;
   seller: boolean;
   admin: boolean;
+  terms: boolean;
 }
 
 describe('route guards', () => {
@@ -15,7 +16,7 @@ describe('route guards', () => {
   let state: FakeAuth;
 
   beforeEach(() => {
-    state = { loggedIn: false, seller: false, admin: false };
+    state = { loggedIn: false, seller: false, admin: false, terms: true };
     TestBed.configureTestingModule({
       imports: [RouterTestingModule],
       providers: [
@@ -25,6 +26,7 @@ describe('route guards', () => {
             isLoggedIn: () => state.loggedIn,
             hasSeller: () => state.seller,
             isAdmin: () => state.admin,
+            currentUser: () => ({ termsAccepted: state.terms }),
           },
         },
       ],
@@ -45,6 +47,13 @@ describe('route guards', () => {
       state.loggedIn = true;
 
       expect(run(authGuard)).toBeTrue();
+    });
+
+    it('sends a user who has not accepted the current terms to the acceptance page', () => {
+      state.loggedIn = true;
+      state.terms = false;
+
+      expect(urlOf(run(authGuard, '/cart'))).toBe('/accept-terms?returnUrl=%2Fcart');
     });
 
     it('sends a guest to the login and remembers where they were going', () => {

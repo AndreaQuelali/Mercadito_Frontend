@@ -1,4 +1,6 @@
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Subject, catchError, debounceTime, map, of, switchMap } from 'rxjs';
 import { UiEmptyComponent } from '../../components/ui/ui-empty.component';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -20,7 +22,10 @@ const VALID_CATEGORIES = new Set(
   PRODUCT_CATEGORIES.map((c) => c.key).filter((k) => k !== 'all')
 );
 
-export type ProductSort = 'name_asc' | 'price_asc' | 'price_desc';
+export type ProductSort = 'relevance' | 'name_asc' | 'price_asc' | 'price_desc';
+
+/** Wait this long after the last key before searching (SPEC 19) */
+export const SEARCH_DEBOUNCE_MS = 350;
 
 @Component({
   selector: 'app-products',
@@ -54,7 +59,7 @@ export type ProductSort = 'name_asc' | 'price_asc' | 'price_desc';
             id="catalog-search"
             type="search"
             class="ui-field"
-            placeholder="Nombre o descripción"
+            placeholder="Ej.: algo para una ensalada"
             [ngModel]="localQuery()"
             (ngModelChange)="onQueryChange($event)"
           />
@@ -91,6 +96,7 @@ export type ProductSort = 'name_asc' | 'price_asc' | 'price_desc';
             [ngModel]="sort()"
             (ngModelChange)="onSortChange($event)"
           >
+            <option *ngIf="isSearching()" value="relevance">Más relevantes</option>
             <option value="name_asc">Nombre A–Z</option>
             <option value="price_asc">Precio: menor a mayor</option>
             <option value="price_desc">Precio: mayor a menor</option>
@@ -98,6 +104,18 @@ export type ProductSort = 'name_asc' | 'price_asc' | 'price_desc';
         </label>
       </div>
     </div>
+
+    <p
+      *ngIf="!loading() && isSearching()"
+      id="catalog-results-line"
+      class="ui-lead"
+      role="status"
+      aria-live="polite"
+    >
+      <ng-container *ngIf="searching(); else resultsLine">Buscando «{{ localQuery().trim() }}»…</ng-container>
+      <ng-template #resultsLine>Resultados para «{{ localQuery().trim() }}»: {{ filtered().length }}</ng-template>
+    </p>
+    <p *ngIf="searchNotice()" id="catalog-search-notice" class="ui-lead" role="status">{{ searchNotice() }}</p>
 
     <section *ngIf="loading()" class="grid gap-5 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
       <div *ngFor="let i of [1,2,3,4,5,6,7,8]" class="ui-panel !p-0">
@@ -135,14 +153,27 @@ export class ProductsComponent implements OnInit {
   maxPrice = signal<number | null>(null);
   sort = signal<ProductSort>('name_asc');
 
+  /** Semantic results in relevance order; null when there is no text or the search fell back to the simple filter */
+  searchResults = signal<ProductCard[] | null>(null);
+  searching = signal(false);
+  searchNotice = signal<string | null>(null);
+  /** Whether the person picked the order, so typing never overrides their choice */
+  private sortChosen = false;
+  private initialized = false;
+  private search$ = new Subject<void>();
+  private destroyRef = inject(DestroyRef);
+
+  isSearching = computed(() => this.localQuery().trim().length > 0);
+
   filtered = computed(() => {
-    const q = this.localQuery().toLowerCase().trim();
+    const semantic = this.searchResults();
+    const q = semantic ? '' : this.localQuery().toLowerCase().trim();
     const cat = this.activeCategory();
     const min = this.minPrice();
     const max = this.maxPrice();
     const sort = this.sort();
 
-    let list = this.products().filter((p) => {
+    let list = (semantic ?? this.products()).filter((p) => {
       const matchesQuery = q
         ? p.name.toLowerCase().includes(q) || (p.description ?? '').toLowerCase().includes(q)
         : true;
@@ -151,6 +182,8 @@ export class ProductsComponent implements OnInit {
       const matchesMax = max == null || Number.isNaN(max) ? true : p.price <= max;
       return matchesQuery && matchesCategory && matchesMin && matchesMax;
     });
+
+    if (sort === 'relevance' && semantic) return list;
 
     list = [...list].sort((a, b) => {
       if (sort === 'price_asc') return a.price - b.price;
@@ -162,7 +195,34 @@ export class ProductsComponent implements OnInit {
   });
 
   ngOnInit(): void {
+    this.search$
+      .pipe(
+        debounceTime(SEARCH_DEBOUNCE_MS),
+        // switchMap cancels the previous request, so an old answer never shows
+        switchMap(() => {
+          const q = this.localQuery().trim();
+          if (!q) return of({ q, items: null as ProductCard[] | null, status: 0 });
+          const category = this.activeCategory() === 'all' ? undefined : this.activeCategory();
+          return this.productService.search({ q, category, includeOutOfStock: true }).pipe(
+            map((r) => ({ q, items: r.items as ProductCard[] | null, status: 200 })),
+            catchError((err) => of({ q, items: null as ProductCard[] | null, status: err?.status ?? 0 }))
+          );
+        }),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe((res) => {
+        this.searching.set(false);
+        if (res.q !== this.localQuery().trim()) return;
+        this.searchNotice.set(
+          res.status === 429 ? 'Hiciste muchas búsquedas seguidas. Mostramos resultados por nombre; vuelve a intentar en un momento.' : null
+        );
+        // No semantic answer (empty, error or limit): the simple filter keeps the catalog working
+        this.searchResults.set(res.items && res.items.length > 0 ? res.items : null);
+      });
+
     this.applyParams(this.route.snapshot.queryParamMap);
+    this.initialized = true;
+    if (this.localQuery().trim()) this.requestSearch();
 
     this.route.queryParamMap.subscribe((params) => {
       this.applyParams(params);
@@ -186,10 +246,30 @@ export class ProductsComponent implements OnInit {
     });
   }
 
+  /** Starts a (debounced) semantic search for the current text and category */
+  private requestSearch(): void {
+    if (!this.localQuery().trim()) {
+      this.resetSearch();
+    } else {
+      // Shown as "Buscando…" from the first key, before the debounce passes
+      this.searching.set(true);
+      if (!this.sortChosen) this.sort.set('relevance');
+    }
+    this.search$.next();
+  }
+
+  private resetSearch(): void {
+    this.searchResults.set(null);
+    this.searching.set(false);
+    this.searchNotice.set(null);
+    if (this.sort() === 'relevance') this.sort.set('name_asc');
+  }
+
   clearFilters(): void {
     this.activeCategory.set('all');
     this.localQuery.set('');
     this.searchSvc.setQuery('');
+    this.requestSearch();
     this.minPrice.set(null);
     this.maxPrice.set(null);
     this.syncQueryParams();
@@ -197,12 +277,14 @@ export class ProductsComponent implements OnInit {
 
   selectCategory(key: string): void {
     this.activeCategory.set(key);
+    this.requestSearch();
     this.syncQueryParams();
   }
 
   onQueryChange(value: string): void {
     this.localQuery.set(value ?? '');
     this.searchSvc.setQuery(this.localQuery());
+    this.requestSearch();
     this.syncQueryParams();
   }
 
@@ -219,6 +301,7 @@ export class ProductsComponent implements OnInit {
   }
 
   onSortChange(value: ProductSort): void {
+    this.sortChosen = true;
     this.sort.set(value);
     this.syncQueryParams();
   }
@@ -232,9 +315,10 @@ export class ProductsComponent implements OnInit {
     }
 
     const q = params.get('q');
-    if (q != null) {
+    if (q != null && q !== this.localQuery()) {
       this.localQuery.set(q);
       this.searchSvc.setQuery(q);
+      if (this.initialized) this.requestSearch();
     }
 
     const min = params.get('minPrice');
@@ -245,6 +329,7 @@ export class ProductsComponent implements OnInit {
     const sort = params.get('sort') as ProductSort | null;
     if (sort === 'name_asc' || sort === 'price_asc' || sort === 'price_desc') {
       this.sort.set(sort);
+      this.sortChosen = true;
     }
   }
 

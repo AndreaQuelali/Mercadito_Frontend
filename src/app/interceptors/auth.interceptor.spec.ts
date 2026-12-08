@@ -69,6 +69,19 @@ describe('AuthInterceptor', () => {
     req.flush({});
   });
 
+  it('ends the session of an account that was suspended (SPEC 20)', () => {
+    setup({ token: 'access-1', refreshToken: 'refresh-1' });
+    let status = 0;
+
+    http.get('/api/things').subscribe({ error: (e: HttpErrorResponse) => (status = e.status) });
+    httpMock.expectOne('/api/things').flush({ message: 'Account suspended' }, { status: 403, statusText: 'Forbidden' });
+    httpMock.expectOne(isLogout).flush({});
+
+    expect(status).toBe(403);
+    expect(auth.isLoggedIn()).toBeFalse();
+    expect(navigate).toHaveBeenCalledWith('/auth/login');
+  });
+
   it('passes through errors that are not 401 without touching the session', () => {
     setup({ token: 'access-1', refreshToken: 'refresh-1' });
     let error: HttpErrorResponse | undefined;

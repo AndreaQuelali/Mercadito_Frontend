@@ -6,6 +6,7 @@ import { FormsModule } from '@angular/forms';
 import { OrderHistoryComponent } from '../../components/order-history/order-history.component';
 import { BUYER_CAN_CANCEL, Order, OrderService, OrderStatus, PaymentStatus, Purchase } from '../../services/order.service';
 import { ToastService } from '../../services/toast.service';
+import { ReviewService } from '../../services/review.service';
 
 const STATUS_CONFIG: Record<OrderStatus, { label: string; classes: string; step: number }> = {
   pending:   { label: 'Pendiente',   classes: 'st-pending',  step: 1 },
@@ -93,6 +94,14 @@ const STATUS_CONFIG: Record<OrderStatus, { label: string; classes: string; step:
             <img [src]="item.product.image" [alt]="item.product.name" class="w-12 h-12 object-cover" />
             <span class="hidden sm:inline">{{ item.product.name }}</span>
             <span class="text-text-muted">×{{ item.quantity }}</span>
+            <a
+              *ngIf="canRate(order, item)"
+              class="ui-btn ui-btn-sm ui-btn-ghost"
+              [id]="'rate-' + order.id + '-' + item.product.id"
+              [routerLink]="['/product', item.product.id]"
+              fragment="resenas"
+              [attr.aria-label]="'Calificar ' + item.product.name"
+            >Calificar</a>
           </div>
           <span *ngIf="order.items.length > 4" class="text-text-muted">+{{ order.items.length - 4 }} más</span>
         </div>
@@ -132,10 +141,25 @@ export class OrdersComponent implements OnInit {
   cancelError = signal<string | null>(null);
   reason = signal('');
   private toast = inject(ToastService);
+  private reviewSvc = inject(ReviewService);
+  /** Delivered products the user has not reviewed yet (SPEC 15) */
+  private toRate = signal<Set<number>>(new Set());
+
+  canRate(order: Order, item: Order['items'][number]): boolean {
+    return order.status === 'delivered' && this.toRate().has(item.product.id);
+  }
 
   ngOnInit(): void {
     this.orderSvc.listMine().subscribe({
-      next: (purchases) => { this.purchases.set(purchases); this.loading.set(false); },
+      next: (purchases) => {
+        this.purchases.set(purchases);
+        this.loading.set(false);
+        const anyDelivered = purchases.some((p) => p.orders.some((o) => o.status === 'delivered'));
+        if (anyDelivered) {
+          // The link is a convenience: if this fails the orders still show
+          this.reviewSvc.pending().subscribe({ next: (ids) => this.toRate.set(new Set(ids)), error: () => undefined });
+        }
+      },
       // The API answers 400 when the user has no orders yet: that is the empty state, not a failure
       error: (err) => { this.failed.set(err?.status >= 500 || err?.status === 0); this.loading.set(false); },
     });

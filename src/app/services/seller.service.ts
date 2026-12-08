@@ -54,6 +54,9 @@ export interface SalesSummary {
   unitsSold: number;
   ordersByStatus: Record<SalesStatus, number>;
   topProducts: { productId: number; name: string; image?: string; units: number; revenue: string }[];
+  series: { bucket: 'day' | 'week' | 'month'; points: { start: string; total: string; orders: number }[] };
+  /** Totals of the period right before the range; null without a from/to range */
+  previous: { total: string; ordersCount: number; unitsSold: number } | null;
 }
 
 export type SellerEventKey = 'order:new' | 'stock:low' | 'review:new';
@@ -143,10 +146,11 @@ export class SellerService {
   }
 
   /** Sales summary of my store. Without a range it covers all time. */
-  getSales(range: { from?: Date; to?: Date } = {}): Observable<SalesSummary> {
+  getSales(range: { from?: Date; to?: Date; tz?: string } = {}): Observable<SalesSummary> {
     const params: Record<string, string> = {};
     if (range.from) params['from'] = range.from.toISOString();
     if (range.to) params['to'] = range.to.toISOString();
+    if (range.tz) params['tz'] = range.tz;
 
     return this.http.get<ApiResponse<SalesSummary>>(`${this.base}/sales`, { params }).pipe(
       map((res) => {

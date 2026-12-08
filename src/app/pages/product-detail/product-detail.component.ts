@@ -1,12 +1,15 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { ProductService, ProductDto } from '../../services/products.service';
 import { CartService } from '../../services/cart.service';
-import { ReviewService, Review } from '../../services/review.service';
+import { ReviewService, ReviewPage, ReviewStatus, Review, REVIEW_COMMENT_MAX } from '../../services/review.service';
+import { UiStarInputComponent, UiStarsComponent } from '../../components/ui/ui-stars.component';
 import { AuthService } from '../../services/auth.service';
 import { ToastService } from '../../services/toast.service';
+import { AdminService } from '../../services/admin.service';
+import { AdminReasonComponent } from '../admin/admin-reason.component';
 
 const CATEGORY_LABELS: Record<string, string> = {
   verduras: 'Verduras', frutas: 'Frutas', panaderia: 'Panadería',
@@ -19,7 +22,7 @@ const UNIT_LABELS: Record<string, string> = {
 @Component({
   selector: 'app-product-detail',
   standalone: true,
-  imports: [CommonModule, RouterLink, FormsModule],
+  imports: [CommonModule, RouterLink, FormsModule, UiStarsComponent, UiStarInputComponent, AdminReasonComponent],
   template: `
   <main class="ui-page">
     <a routerLink="/products" class="ui-link inline-flex items-center gap-2 mb-8">
@@ -91,24 +94,95 @@ const UNIT_LABELS: Record<string, string> = {
         </div>
       </div>
 
-      <section class="mt-16 max-w-3xl">
-        <h2 class="ui-h2 mb-6">Reseñas ({{ reviews().length }})</h2>
+      <section id="resenas" class="mt-16 max-w-3xl space-y-6" aria-labelledby="reviews-title">
+        <div class="flex flex-wrap items-center gap-4">
+          <h2 id="reviews-title" class="ui-h2">Reseñas<ng-container *ngIf="reviewPage()"> ({{ reviewPage()!.count }})</ng-container></h2>
+          <ui-stars
+            *ngIf="reviewPage() && reviewPage()!.count > 0"
+            id="reviews-summary"
+            [value]="reviewPage()!.average"
+            [count]="reviewPage()!.count"
+            [size]="22"
+          />
+        </div>
 
-        <div *ngIf="reviews().length > 0" class="space-y-3 mb-8">
-          <article *ngFor="let r of reviews()" class="ui-panel">
+        <!-- Form / state of my review -->
+        <div *ngIf="!auth.isLoggedIn()" class="ui-panel" id="review-login">
+          <p><a routerLink="/auth/login" [queryParams]="{ returnUrl: '/product/' + product()!.id }" class="ui-link">Inicia sesión</a> para calificar este producto.</p>
+        </div>
+
+        <ng-container *ngIf="auth.isLoggedIn() && status() as st">
+          <div *ngIf="st.review && !editing()" class="ui-panel space-y-3" id="my-review">
+            <p class="ui-label">Tu reseña</p>
+            <ui-stars [value]="st.review.rating" [showText]="false" />
+            <p *ngIf="st.review.comment" class="text-text-main">{{ st.review.comment }}</p>
+            <p *ngIf="reviewError()" class="ui-alert-error" role="alert">{{ reviewError() }}</p>
+            <div class="flex flex-wrap gap-2" *ngIf="!confirmingDelete()">
+              <button type="button" id="review-edit" class="ui-btn ui-btn-sm ui-btn-ghost" (click)="startEdit(st.review)">Editar</button>
+              <button type="button" id="review-delete" class="ui-btn ui-btn-sm ui-btn-danger" (click)="confirmingDelete.set(true)">Borrar</button>
+            </div>
+            <div class="flex flex-wrap items-center gap-2" *ngIf="confirmingDelete()">
+              <span class="font-semibold">¿Borrar tu reseña?</span>
+              <button type="button" id="review-delete-confirm" class="ui-btn ui-btn-sm ui-btn-danger" [disabled]="savingReview()" (click)="deleteMine(st.review)">Sí, borrar</button>
+              <button type="button" class="ui-btn ui-btn-sm ui-btn-ghost" (click)="confirmingDelete.set(false)">Volver</button>
+            </div>
+          </div>
+
+          <form *ngIf="editing() || (st.canReview && !st.review)" class="ui-panel space-y-4" id="review-form" (ngSubmit)="submitReview()" novalidate>
+            <ui-star-input [legend]="editing() ? 'Cambia tu calificación' : 'Tu calificación'" [value]="draftRating()" (valueChange)="draftRating.set($event)" />
+            <label class="block">
+              <span class="ui-label">Comentario (opcional)</span>
+              <textarea
+                id="review-comment"
+                name="comment"
+                class="ui-field"
+                rows="3"
+                [maxLength]="commentMax"
+                [ngModel]="draftComment()"
+                (ngModelChange)="draftComment.set($event)"
+              ></textarea>
+              <span class="text-sm text-text-muted" id="review-counter">{{ draftComment().length }} / {{ commentMax }}</span>
+            </label>
+            <p *ngIf="reviewError()" class="ui-alert-error" role="alert">{{ reviewError() }}</p>
+            <div class="flex flex-wrap gap-2">
+              <button type="submit" id="review-submit" class="ui-btn" [disabled]="savingReview() || draftRating() === 0">
+                {{ editing() ? 'Guardar cambios' : 'Publicar reseña' }}
+              </button>
+              <button *ngIf="editing()" type="button" class="ui-btn ui-btn-ghost" (click)="cancelEdit()">Cancelar</button>
+            </div>
+          </form>
+
+          <p *ngIf="!st.review && !st.canReview" class="ui-panel text-text-muted" id="review-not-yet">
+            Podrás calificarlo cuando recibas tu pedido.
+          </p>
+        </ng-container>
+
+        <!-- List -->
+        <div *ngIf="reviewPage() && reviewPage()!.items.length > 0" class="space-y-3">
+          <article *ngFor="let r of reviewPage()!.items" class="ui-panel review-item">
             <div class="flex items-center justify-between gap-4 mb-2">
               <span class="font-semibold text-lg">{{ r.user.firstName }} {{ r.user.lastName }}</span>
-              <div class="flex gap-0.5" [attr.aria-label]="r.rating + ' de 5 estrellas'">
-                <svg *ngFor="let s of starsFor(r.rating)" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="h-5 w-5 text-secondary" aria-hidden="true"><path fill-rule="evenodd" d="M10.788 3.21c.448-1.077 1.976-1.077 2.424 0l2.082 5.006 5.404.434c1.164.093 1.636 1.545.749 2.305l-4.117 3.527 1.257 5.273c.271 1.136-.964 2.033-1.96 1.425L12 18.354 7.373 21.18c-.996.608-2.231-.29-1.96-1.425l1.257-5.273-4.117-3.527c-.887-.76-.415-2.212.749-2.305l5.404-.434 2.082-5.005Z" clip-rule="evenodd"/></svg>
-                <svg *ngFor="let s of emptyStarsFor(r.rating)" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="h-5 w-5 text-border-medium" aria-hidden="true"><path fill-rule="evenodd" d="M10.788 3.21c.448-1.077 1.976-1.077 2.424 0l2.082 5.006 5.404.434c1.164.093 1.636 1.545.749 2.305l-4.117 3.527 1.257 5.273c.271 1.136-.964 2.033-1.96 1.425L12 18.354 7.373 21.18c-.996.608-2.231-.29-1.96-1.425l1.257-5.273-4.117-3.527c-.887-.76-.415-2.212.749-2.305l5.404-.434 2.082-5.005Z" clip-rule="evenodd"/></svg>
-              </div>
+              <ui-stars [value]="r.rating" [showText]="false" />
             </div>
-            <p class="text-text-main">{{ r.comment }}</p>
+            <p *ngIf="r.comment" class="text-text-main">{{ r.comment }}</p>
+            <p class="text-sm text-text-muted mt-2">{{ r.createdAt | date: 'dd/MM/yyyy' }}</p>
+            <ng-container *ngIf="auth.isAdmin()">
+              <button type="button" class="ui-btn ui-btn-sm ui-btn-ghost mt-2" [id]="'admin-delete-review-' + r.id" (click)="moderating.set(moderating() === r.id ? null : r.id)">Eliminar (admin)</button>
+              <app-admin-reason *ngIf="moderating() === r.id" title="Eliminar esta reseña" confirmText="Eliminar reseña" [danger]="true"
+                [busy]="savingReview()" (confirmed)="adminDelete(r, $event)" (cancel)="moderating.set(null)" />
+            </ng-container>
           </article>
         </div>
-        <p *ngIf="reviews().length === 0 && !loadingReviews()" class="text-lg text-text-muted">
-          Aún no hay reseñas para este producto.
+        <p *ngIf="reviewPage() && reviewPage()!.count === 0 && !loadingReviews()" class="text-lg text-text-muted" id="no-reviews">
+          Sin reseñas todavía.
         </p>
+        <p *ngIf="reviewsFailed()" class="ui-alert-error" role="alert">No se pudieron cargar las reseñas.</p>
+
+        <nav *ngIf="totalPages() > 1" class="flex items-center justify-between gap-3" aria-label="Páginas de reseñas">
+          <button type="button" id="reviews-prev" class="ui-btn ui-btn-sm ui-btn-ghost" [disabled]="currentPage() <= 1" (click)="goToPage(currentPage() - 1)">Anterior</button>
+          <span class="text-text-muted">Página {{ currentPage() }} de {{ totalPages() }}</span>
+          <button type="button" id="reviews-next" class="ui-btn ui-btn-sm ui-btn-ghost" [disabled]="currentPage() >= totalPages()" (click)="goToPage(currentPage() + 1)">Siguiente</button>
+        </nav>
       </section>
     </div>
   </main>
@@ -120,29 +194,165 @@ export class ProductDetailComponent implements OnInit {
   private cartSvc = inject(CartService);
   private reviewSvc = inject(ReviewService);
   private toastSvc = inject(ToastService);
+  private adminSvc = inject(AdminService);
+  moderating = signal<number | null>(null);
   auth = inject(AuthService);
 
   product = signal<ProductDto | null>(null);
-  reviews = signal<Review[]>([]);
+  reviewPage = signal<ReviewPage | null>(null);
+  status = signal<ReviewStatus | null>(null);
+  currentPage = signal(1);
+  reviewsFailed = signal(false);
   loading = signal(true);
   loadingReviews = signal(false);
+  editing = signal(false);
+  confirmingDelete = signal(false);
+  savingReview = signal(false);
+  reviewError = signal<string | null>(null);
+  draftRating = signal(0);
+  draftComment = signal('');
+  readonly commentMax = REVIEW_COMMENT_MAX;
+  totalPages = computed(() => {
+    const p = this.reviewPage();
+    return p ? Math.max(1, Math.ceil(p.total / p.limit)) : 1;
+  });
   addingToCart = signal(false);
   qty = 1;
 
   ngOnInit(): void {
     const id = Number(this.route.snapshot.paramMap.get('id'));
     this.productSvc.getById(id).subscribe({
-      next: (p) => { this.product.set(p); this.loading.set(false); this.loadReviews(id); },
+      next: (p) => {
+        this.product.set(p);
+        this.loading.set(false);
+        this.loadReviews();
+        this.loadStatus();
+        // Coming from "Calificar" in /orders: land on the reviews
+        if (this.route.snapshot.fragment === 'resenas') {
+          setTimeout(() => document.getElementById('resenas')?.scrollIntoView?.(), 0);
+        }
+      },
       error: () => this.loading.set(false),
     });
   }
 
-  loadReviews(id: number): void {
+  private productId(): number | null { return this.product()?.id ?? null; }
+
+  loadReviews(page = this.currentPage()): void {
+    const id = this.productId();
+    if (id === null) return;
     this.loadingReviews.set(true);
-    this.reviewSvc.listByProduct(id).subscribe({
-      next: (r) => { this.reviews.set(r); this.loadingReviews.set(false); },
-      error: () => this.loadingReviews.set(false),
+    this.reviewsFailed.set(false);
+    this.reviewSvc.listByProduct(id, page).subscribe({
+      next: (r) => { this.reviewPage.set(r); this.currentPage.set(r.page); this.loadingReviews.set(false); },
+      error: () => { this.reviewsFailed.set(true); this.loadingReviews.set(false); },
     });
+  }
+
+  goToPage(page: number): void {
+    if (page < 1 || page > this.totalPages()) return;
+    this.loadReviews(page);
+  }
+
+  /** Whether the form applies (delivered, not reviewed yet) and my review, for logged-in users */
+  loadStatus(): void {
+    const id = this.productId();
+    if (id === null || !this.auth.isLoggedIn()) return;
+    this.reviewSvc.myStatus(id).subscribe({
+      next: (s) => this.status.set(s),
+      error: () => this.status.set({ canReview: false, review: null }),
+    });
+  }
+
+  startEdit(review: Review): void {
+    this.draftRating.set(review.rating);
+    this.draftComment.set(review.comment ?? '');
+    this.reviewError.set(null);
+    this.editing.set(true);
+  }
+
+  cancelEdit(): void {
+    this.editing.set(false);
+    this.reviewError.set(null);
+  }
+
+  submitReview(): void {
+    const id = this.productId();
+    const rating = this.draftRating();
+    if (id === null || rating < 1 || this.savingReview()) return;
+    this.savingReview.set(true);
+    this.reviewError.set(null);
+    const mine = this.status()?.review ?? null;
+    const request$ = this.editing() && mine
+      ? this.reviewSvc.update(mine.id, { rating, comment: this.draftComment().trim() })
+      : this.reviewSvc.create(id, rating, this.draftComment());
+    request$.subscribe({
+      next: () => {
+        this.savingReview.set(false);
+        this.editing.set(false);
+        this.draftRating.set(0);
+        this.draftComment.set('');
+        this.toastSvc.success(mine ? 'Reseña actualizada' : 'Gracias por tu reseña');
+        this.refreshAfterChange();
+      },
+      error: (err) => {
+        this.savingReview.set(false);
+        this.reviewError.set(this.messageFor(err));
+        // The server may know better (already reviewed, not delivered): refresh what the form is based on
+        if (err?.status === 400) this.loadStatus();
+      },
+    });
+  }
+
+  deleteMine(review: Review): void {
+    if (this.savingReview()) return;
+    this.savingReview.set(true);
+    this.reviewError.set(null);
+    this.reviewSvc.delete(review.id).subscribe({
+      next: () => {
+        this.savingReview.set(false);
+        this.confirmingDelete.set(false);
+        this.toastSvc.success('Reseña borrada');
+        this.refreshAfterChange();
+      },
+      error: (err) => {
+        this.savingReview.set(false);
+        this.reviewError.set(this.messageFor(err));
+      },
+    });
+  }
+
+  /** An admin removes someone else's review with a reason; the average updates because it is computed (SPEC 20) */
+  adminDelete(review: Review, reason: string): void {
+    this.savingReview.set(true);
+    this.adminSvc.deleteReview(review.id, reason).subscribe({
+      next: () => {
+        this.savingReview.set(false);
+        this.moderating.set(null);
+        this.toastSvc.success('Reseña eliminada');
+        this.loadReviews(1);
+      },
+      error: () => {
+        this.savingReview.set(false);
+        this.toastSvc.error('No se pudo eliminar la reseña');
+      },
+    });
+  }
+
+  /** The new review (or its absence) shows at once: back to the first page, newest first */
+  private refreshAfterChange(): void {
+    this.loadReviews(1);
+    this.loadStatus();
+  }
+
+  private messageFor(err: { status?: number; error?: { message?: unknown } }): string {
+    if (err?.status === 403) return 'Solo puedes cambiar tu propia reseña.';
+    if (err?.status === 404) return 'Esa reseña ya no existe.';
+    if (err?.status === 400 && typeof err.error?.message === 'string') {
+      if (/already reviewed/i.test(err.error.message)) return 'Ya calificaste este producto.';
+      if (/delivered/i.test(err.error.message)) return 'Podrás calificarlo cuando recibas tu pedido.';
+    }
+    return 'No se pudo guardar tu reseña. Intenta de nuevo.';
   }
 
   decrementQty(): void { if (this.qty > 1) this.qty--; }
@@ -160,6 +370,4 @@ export class ProductDetailComponent implements OnInit {
 
   categoryLabel(cat: string) { return CATEGORY_LABELS[cat] ?? cat; }
   unitLabel(unit: string) { return UNIT_LABELS[unit] ?? unit; }
-  starsFor(n: number): number[] { return Array(Math.max(0, Math.round(n))).fill(0); }
-  emptyStarsFor(n: number): number[] { return Array(Math.max(0, 5 - Math.round(n))).fill(0); }
 }

@@ -72,6 +72,24 @@ export const appRoutes: Routes = [
   },
 
   {
+    path: 'notifications',
+    loadComponent: () =>
+      import('./pages/notifications/notifications.component').then((m) => m.NotificationsComponent),
+    canActivate: [authGuard],
+  },
+  {
+    path: 'account',
+    loadComponent: () => import('./pages/account/account.component').then((m) => m.AccountComponent),
+    canActivate: [authGuard],
+  },
+  {
+    path: 'account/confirm-email',
+    loadComponent: () =>
+      import('./pages/account/confirm-email.component').then((m) => m.ConfirmEmailComponent),
+    canActivate: [authGuard],
+  },
+
+  {
     path: 'seller/onboarding',
     loadComponent: () =>
       import('./pages/seller/seller-onboarding.component').then(
@@ -159,5 +177,42 @@ export const appRoutes: Routes = [
     canActivate: [authGuard, adminGuard],
   },
 
-  { path: '**', redirectTo: '' },
+  {
+    path: 'admin/users',
+    loadComponent: () => import('./pages/admin/admin-users.component').then((m) => m.AdminUsersComponent),
+    canActivate: [authGuard, adminGuard],
+  },
+  {
+    path: 'admin/products',
+    loadComponent: () => import('./pages/admin/admin-products.component').then((m) => m.AdminProductsComponent),
+    canActivate: [authGuard, adminGuard],
+  },
+  {
+    path: 'admin/audit',
+    loadComponent: () => import('./pages/admin/admin-audit.component').then((m) => m.AdminAuditComponent),
+    canActivate: [authGuard, adminGuard],
+  },
+  {
+    path: 'terminos',
+    data: { doc: 'terms' },
+    loadComponent: () => import('./pages/legal/legal-page.component').then((m) => m.LegalPageComponent),
+  },
+  {
+    path: 'privacidad',
+    data: { doc: 'privacy' },
+    loadComponent: () => import('./pages/legal/legal-page.component').then((m) => m.LegalPageComponent),
+  },
+  {
+    path: 'ayuda',
+    loadComponent: () => import('./pages/legal/help.component').then((m) => m.HelpComponent),
+  },
+  {
+    path: 'accept-terms',
+    loadComponent: () => import('./pages/legal/accept-terms.component').then((m) => m.AcceptTermsComponent),
+    canActivate: [authGuard],
+  },
+  {
+    path: '**',
+    loadComponent: () => import('./pages/not-found/not-found.component').then((m) => m.NotFoundComponent),
+  },
 ];

@@ -5,17 +5,19 @@ import { RouterLink } from '@angular/router';
 import { Seller, SellerService } from '../../services/seller.service';
 import { SellerStatus } from '../../services/auth.service';
 import { ToastService } from '../../services/toast.service';
+import { AdminNavComponent } from './admin-nav.component';
 
 @Component({
   selector: 'app-admin-sellers',
   standalone: true,
-  imports: [UiEmptyComponent, CommonModule, RouterLink],
+  imports: [UiEmptyComponent, CommonModule, RouterLink, AdminNavComponent],
   template: `
   <main class="ui-page max-w-5xl">
     <header class="space-y-3 mb-8">
       <h1 class="ui-title">Vendedores</h1>
       <p class="ui-lead">Suspende o reactiva los puestos de los vendedores.</p>
     </header>
+    <app-admin-nav />
 
     <div *ngIf="loading()" class="space-y-3">
       <div *ngFor="let i of [1,2,3]" class="ui-skel h-24"></div>
