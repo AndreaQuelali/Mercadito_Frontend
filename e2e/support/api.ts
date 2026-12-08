@@ -26,7 +26,7 @@ export function newUser(prefix = 'user'): TestUser {
 
 /** Creates the account through the API (faster than the form when registering is not the point) */
 export async function registerViaApi(request: APIRequestContext, user = newUser()): Promise<TestUser> {
-  const res = await request.post(`${API}/auth/register`, { data: user });
+  const res = await request.post(`${API}/auth/register`, { data: { ...user, acceptTerms: true } });
   expect(res.status(), 'register').toBe(201);
   return user;
 }

@@ -8,15 +8,17 @@ import { AssistantLauncherComponent } from './components/assistant/assistant-lau
 import { SocketService } from './services/socket.service';
 import { AuthService } from './services/auth.service';
 import { ThemeService } from './services/theme.service';
+import { FooterComponent } from './components/footer/footer.component';
 import { NotificationService } from './services/notification.service';
 
 @Component({
   standalone: true,
   selector: 'app-root',
-  imports: [CommonModule, HeaderComponent, RouterOutlet, ToastComponent, AssistantLauncherComponent],
+  imports: [CommonModule, HeaderComponent, RouterOutlet, ToastComponent, AssistantLauncherComponent, FooterComponent],
   template: `
     <app-header *ngIf="showGlobalHeader()"></app-header>
     <router-outlet></router-outlet>
+    <app-footer *ngIf="showFooter()"></app-footer>
     <app-toast></app-toast>
     <app-assistant-launcher></app-assistant-launcher>
   `,
@@ -30,6 +32,7 @@ export class AppComponent implements OnInit {
   private notifications = inject(NotificationService);
 
   showGlobalHeader = signal(true);
+  showFooter = signal(true);
 
   constructor() {
     this.router.events.pipe(
@@ -64,5 +67,7 @@ export class AppComponent implements OnInit {
       path === '/reset-password' ||
       path.startsWith('/dashboard');
     this.showGlobalHeader.set(!hide);
+    // landing has its own footer; seller dashboard and auth screens stay clean
+    this.showFooter.set(!(hide));
   }
 }

@@ -25,4 +25,12 @@ describe('AuthService token claims', () => {
     auth.setToken(tokenFor({ sub: 'u1', email: 'a@b.com', name: 'Lucía Pérez Ñandú', role: 'user', sellerId: null }));
     expect(auth.currentUser()?.name).toBe('Lucía Pérez Ñandú');
   });
+
+  it("flags a token whose terms were not accepted, and trusts old tokens", () => {
+    const auth = TestBed.inject(AuthService);
+    auth.setToken(tokenFor({ sub: "u1", email: "a@b.com", name: "A", role: "user", sellerId: null, terms: false }));
+    expect(auth.currentUser()?.termsAccepted).toBeFalse();
+    auth.setToken(tokenFor({ sub: "u1", email: "a@b.com", name: "A", role: "user", sellerId: null }));
+    expect(auth.currentUser()?.termsAccepted).toBeTrue();
+  });
 });

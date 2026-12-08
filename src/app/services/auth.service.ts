@@ -14,6 +14,8 @@ export interface AuthUser {
   name: string;
   role: UserRole;
   sellerId: string | null;
+  /** false when the user has not accepted the current terms version */
+  termsAccepted: boolean;
 }
 
 export interface LoginResponse {
@@ -50,6 +52,7 @@ function parseJwt(token: string): AuthUser | null {
       name: decoded.name,
       role,
       sellerId: decoded.sellerId ?? null,
+      termsAccepted: decoded.terms !== false,
     };
   } catch {
     return null;
@@ -145,13 +148,20 @@ export class AuthService {
       );
   }
 
-  register(firstName: string, lastName: string, email: string, password: string): Observable<RegisterResponse> {
+  register(firstName: string, lastName: string, email: string, password: string, acceptTerms = true): Observable<RegisterResponse> {
     return this.http.post<RegisterResponse>(`${environment.apiUrl}/auth/register`, {
       firstName,
       lastName,
       email,
       password,
+      acceptTerms,
     });
+  }
+
+  acceptTerms(): Observable<{ token: string; version: string }> {
+    return this.http
+      .post<{ token: string; version: string }>(`${environment.apiUrl}/user/me/terms`, { acceptTerms: true })
+      .pipe(tap((res) => this.setToken(res.token)));
   }
 
   forgotPassword(email: string): Observable<{ ok: boolean; message: string }> {

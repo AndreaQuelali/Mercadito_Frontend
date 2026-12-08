@@ -13,6 +13,7 @@ test.describe('Registration and login', () => {
     await page.getByLabel('Correo electrónico').fill(user.email);
     await page.getByLabel('Contraseña', { exact: true }).fill(user.password);
     await page.getByLabel('Confirmar contraseña').fill(user.password);
+    await page.getByLabel(/Acepto los/).check();
     await page.getByRole('button', { name: 'Crear cuenta' }).click();
 
     await expect(page.getByText('¡Cuenta creada!')).toBeVisible();
@@ -54,6 +55,7 @@ test.describe('Registration and login', () => {
     await page.getByLabel('Correo electrónico').fill(user.email);
     await page.getByLabel('Contraseña', { exact: true }).fill(user.password);
     await page.getByLabel('Confirmar contraseña').fill(user.password);
+    await page.getByLabel(/Acepto los/).check();
     await page.getByRole('button', { name: 'Crear cuenta' }).click();
 
     await expect(page.getByText(/already in use/i)).toBeVisible();
