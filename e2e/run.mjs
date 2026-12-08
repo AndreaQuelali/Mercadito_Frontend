@@ -15,6 +15,8 @@ import { join, resolve } from 'node:path';
 const stack = JSON.parse(readFileSync(new URL('./stack.json', import.meta.url), 'utf8'));
 const backendDir = resolve(process.env.MERCADITO_BACKEND_DIR ?? '../Mercadito_Backend');
 const composeFile = join(backendDir, 'docker-compose.e2e.yaml');
+// On Windows the command goes through a shell, so a path with spaces needs quotes; elsewhere there is no shell and quotes would be part of the path
+const quote = (p) => (process.platform === 'win32' ? `"${p}"` : p);
 
 function run(command, args, options = {}) {
   const result = spawnSync(command, args, { stdio: 'inherit', shell: process.platform === 'win32', ...options });
@@ -29,7 +31,7 @@ if (!existsSync(composeFile)) {
 let exitCode = 1;
 try {
   console.log('> Starting the e2e database and Redis');
-  if (run('docker', ['compose', '-f', `"${composeFile}"`, 'up', '-d', '--wait']) !== 0) {
+  if (run('docker', ['compose', '-f', quote(composeFile), 'up', '-d', '--wait']) !== 0) {
     throw new Error('Could not start the e2e containers (is Docker running, and are ports 5434 and 6380 free?)');
   }
 
@@ -49,7 +51,7 @@ try {
     console.log('> E2E_KEEP_INFRA is set: leaving the containers running');
   } else {
     console.log('> Removing the e2e containers');
-    run('docker', ['compose', '-f', `"${composeFile}"`, 'down', '-v']);
+    run('docker', ['compose', '-f', quote(composeFile), 'down', '-v']);
   }
 }
 process.exit(exitCode);

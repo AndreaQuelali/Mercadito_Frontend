@@ -87,7 +87,7 @@ const PHOTOS: Record<AuthPhotoKey, AuthPhoto> = {
             <p class="font-display text-3xl xl:text-4xl leading-tight font-bold max-w-md">
               {{ quote || 'El mercado de tu barrio, en tu celular.' }}
             </p>
-            <p class="mt-3 text-base max-w-md text-inverse-muted">
+            <p class="mt-3 text-[1rem] max-w-md text-inverse-muted">
               {{ subtitle || 'Compra lo fresco del día a los puestos de tu zona, o abre el tuyo.' }}
             </p>
           </div>

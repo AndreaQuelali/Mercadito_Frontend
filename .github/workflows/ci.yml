@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  push:
+    branches: [develop, main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run test:ci
+      - run: npm run build
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build --build-arg API_URL=https://api.example.com -t mercadito-frontend:ci .
+
+  # End-to-end needs the backend repository next to this one (docker-compose.e2e.yaml lives there).
+  # It is a separate private repo: add a read-only token as the BACKEND_REPO_TOKEN secret.
+  # The backend branch is the one with the same name as this branch (a change that spans both
+  # repos uses the same branch name in each), or develop when the backend has no such branch.
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: Mercadito_Frontend
+      - name: Pick the backend branch
+        id: backend
+        env:
+          TOKEN: ${{ secrets.BACKEND_REPO_TOKEN }}
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+          REPO: ${{ github.repository_owner }}/Mercadito_Backend
+        run: |
+          if git ls-remote --exit-code --heads "https://x-access-token:${TOKEN}@github.com/${REPO}.git" "refs/heads/${BRANCH}" > /dev/null 2>&1; then
+            echo "ref=${BRANCH}" >> "$GITHUB_OUTPUT"
+          else
+            echo "ref=develop" >> "$GITHUB_OUTPUT"
+          fi
+          echo "Backend branch: $(grep '^ref=' "$GITHUB_OUTPUT" | tail -1)"
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/Mercadito_Backend
+          ref: ${{ steps.backend.outputs.ref }}
+          token: ${{ secrets.BACKEND_REPO_TOKEN }}
+          path: Mercadito_Backend
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+        working-directory: Mercadito_Backend
+      - run: npm ci
+        working-directory: Mercadito_Frontend
+      - run: npx playwright install --with-deps chromium
+        working-directory: Mercadito_Frontend
+      - run: npm run e2e
+        working-directory: Mercadito_Frontend

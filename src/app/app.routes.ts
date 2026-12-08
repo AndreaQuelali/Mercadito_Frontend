@@ -1,9 +1,8 @@
 import { Routes } from '@angular/router';
-import { LandingComponent } from './pages/landing/landing.component';
 import { authGuard, sellerGuard, noSellerGuard, adminGuard } from './guards/auth.guard';
 
 export const appRoutes: Routes = [
-  { path: '', component: LandingComponent },
+  { path: '', loadComponent: () => import('./pages/landing/landing.component').then((m) => m.LandingComponent) },
   {
     path: 'products',
     loadComponent: () =>

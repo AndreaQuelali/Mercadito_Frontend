@@ -38,6 +38,7 @@
   --color-border-focus: #B3412C;
 
   --color-danger: #B42318;
+  --color-text-on-danger: #FDFBF8;   /* 5.5:1 on the red */
   --color-danger-bg: #FEF3F2;
   --color-danger-border: #FECDCA;
   --color-success: #067647;
@@ -92,6 +93,7 @@
   --color-link-hover: #EB8A6E;
 
   --color-danger: #F97066;
+  --color-text-on-danger: #1C1613;   /* the light red of the dark theme needs dark text */
   --color-danger-bg: rgba(180, 35, 24, 0.2);
   --color-danger-border: rgba(249, 112, 102, 0.4);
   --color-success: #75E0A7;
