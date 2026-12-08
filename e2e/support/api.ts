@@ -139,3 +139,9 @@ export async function checkoutViaApi(
   const res = await request.post(`${API}/cart/checkout`, { headers: authHeader(buyerToken), data: body });
   return { status: res.status(), json: await res.json() };
 }
+
+/** A real 4x4 PNG (the server checks the bytes, not the name) */
+export const TINY_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAEUlEQVQImWM4Y8wARwgWXg4Aq2MP8XQNWi8AAAAASUVORK5CYII=',
+  'base64'
+);

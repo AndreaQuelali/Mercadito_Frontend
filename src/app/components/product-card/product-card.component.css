@@ -174,3 +174,10 @@
   }
   .pcard__spin { animation: none; }
 }
+
+/* Calificación promedio (SPEC 15) */
+.pcard__rating {
+  margin: 0;
+  font-size: 0.9286rem;
+  color: var(--color-text-muted);
+}
