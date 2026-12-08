@@ -14,6 +14,8 @@ export interface AuthUser {
   name: string;
   role: UserRole;
   sellerId: string | null;
+  /** false when the user has not accepted the current terms version */
+  termsAccepted: boolean;
 }
 
 export interface LoginResponse {
@@ -40,7 +42,9 @@ const REFRESH_KEY = 'mercadito_refresh_token';
 function parseJwt(token: string): AuthUser | null {
   try {
     const payload = token.split('.')[1];
-    const decoded = JSON.parse(atob(payload));
+    // base64url -> bytes -> UTF-8, so names with accents (Lucía) do not come out garbled
+    const bytes = Uint8Array.from(atob(payload.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+    const decoded = JSON.parse(new TextDecoder().decode(bytes));
     const role: UserRole = decoded.role === 'admin' ? 'admin' : 'user';
     return {
       sub: decoded.sub,
@@ -48,6 +52,7 @@ function parseJwt(token: string): AuthUser | null {
       name: decoded.name,
       role,
       sellerId: decoded.sellerId ?? null,
+      termsAccepted: decoded.terms !== false,
     };
   } catch {
     return null;
@@ -86,6 +91,10 @@ export class AuthService {
 
   getToken(): string | null {
     return this._token();
+  }
+
+  getRefreshToken(): string | null {
+    return localStorage.getItem(REFRESH_KEY);
   }
 
   hasRefreshToken(): boolean {
@@ -139,13 +148,20 @@ export class AuthService {
       );
   }
 
-  register(firstName: string, lastName: string, email: string, password: string): Observable<RegisterResponse> {
+  register(firstName: string, lastName: string, email: string, password: string, acceptTerms = true): Observable<RegisterResponse> {
     return this.http.post<RegisterResponse>(`${environment.apiUrl}/auth/register`, {
       firstName,
       lastName,
       email,
       password,
+      acceptTerms,
     });
+  }
+
+  acceptTerms(): Observable<{ token: string; version: string }> {
+    return this.http
+      .post<{ token: string; version: string }>(`${environment.apiUrl}/user/me/terms`, { acceptTerms: true })
+      .pipe(tap((res) => this.setToken(res.token)));
   }
 
   forgotPassword(email: string): Observable<{ ok: boolean; message: string }> {
