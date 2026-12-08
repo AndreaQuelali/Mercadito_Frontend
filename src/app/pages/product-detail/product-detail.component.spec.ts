@@ -1,3 +1,4 @@
+import { AdminService } from '../../services/admin.service';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute, provideRouter } from '@angular/router';
 import { of, throwError } from 'rxjs';
@@ -25,7 +26,9 @@ describe('ProductDetailComponent reviews (SPEC 15)', () => {
   const html = () => fixture.nativeElement as HTMLElement;
   const q = (sel: string) => html().querySelector(sel) as HTMLElement | null;
 
-  function create(opts: { status?: ReviewStatus; reviews?: ReviewPage; loggedIn?: boolean } = {}) {
+  const adminSvc = jasmine.createSpyObj<AdminService>('AdminService', ['deleteReview']);
+
+  function create(opts: { status?: ReviewStatus; reviews?: ReviewPage; loggedIn?: boolean; admin?: boolean } = {}) {
     reviewSvc = jasmine.createSpyObj<ReviewService>('ReviewService', ['listByProduct', 'myStatus', 'create', 'update', 'delete']);
     reviewSvc.listByProduct.and.returnValue(of(opts.reviews ?? page([])));
     reviewSvc.myStatus.and.returnValue(of(opts.status ?? { canReview: false, review: null }));
@@ -40,7 +43,8 @@ describe('ProductDetailComponent reviews (SPEC 15)', () => {
         { provide: ProductService, useValue: { getById: () => of(product) } },
         { provide: CartService, useValue: { addItem: () => of({}) } },
         { provide: ReviewService, useValue: reviewSvc },
-        { provide: AuthService, useValue: { isLoggedIn: () => opts.loggedIn ?? true } },
+        { provide: AdminService, useValue: adminSvc },
+        { provide: AuthService, useValue: { isLoggedIn: () => opts.loggedIn ?? true, isAdmin: () => opts.admin ?? false } },
         { provide: ToastService, useValue: { success: () => undefined, error: () => undefined } },
       ],
     });
@@ -147,6 +151,28 @@ describe('ProductDetailComponent reviews (SPEC 15)', () => {
 
     expect(reviewSvc.listByProduct.calls.mostRecent().args).toEqual([5, 2]);
     expect(html().textContent).toContain('Página 2 de 3');
+  });
+
+  it('only admins see the moderation button, and it asks for a reason before deleting (SPEC 20)', async () => {
+    create({ reviews: page([review()], 1) });
+    expect(q('[id^="admin-delete-review-"]')).toBeNull();
+
+    TestBed.resetTestingModule();
+    create({ admin: true, reviews: page([review()], 1) });
+    adminSvc.deleteReview.and.returnValue(of({ id: 1, productId: 5 }));
+    (q('[id^="admin-delete-review-"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const input = q('app-admin-reason input') as HTMLInputElement;
+    input.value = 'Lenguaje abusivo';
+    input.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const confirm = Array.from(html().querySelectorAll('app-admin-reason button')).find((b) => /Eliminar reseña/.test(b.textContent!)) as HTMLButtonElement;
+    confirm.click();
+
+    expect(adminSvc.deleteReview).toHaveBeenCalledWith(1, 'Lenguaje abusivo');
+    expect(reviewSvc.listByProduct.calls.mostRecent().args).toEqual([5, 1]);
   });
 
   it('invites visitors to log in and never asks for their status', () => {

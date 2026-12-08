@@ -22,6 +22,9 @@ export interface ProductDto {
   /** Average of the reviews (1 decimal), null without reviews (SPEC 15) */
   ratingAverage?: number | null;
   ratingCount?: number;
+  /** Hidden by an admin (SPEC 20): only the owner and admins can still read it */
+  hidden?: boolean;
+  hiddenReason?: string | null;
   seller?: { id?: number; firstName?: string; lastName?: string } | string;
 }
 

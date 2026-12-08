@@ -141,7 +141,11 @@ export class LoginComponent implements OnInit {
     this.auth.login(this.email.trim(), this.password).subscribe({
       next: () => this.router.navigateByUrl(this.returnUrl),
       error: (err) => {
-        this.errorMsg.set(err?.error?.message ?? 'Credenciales incorrectas. Intenta nuevamente.');
+        this.errorMsg.set(
+          err?.status === 403
+            ? 'Tu cuenta está suspendida. Escríbenos desde la página de ayuda si crees que es un error.'
+            : err?.error?.message ?? 'Credenciales incorrectas. Intenta nuevamente.'
+        );
         this.loading.set(false);
       },
     });

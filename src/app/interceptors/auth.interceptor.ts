@@ -27,6 +27,11 @@ export class AuthInterceptor implements HttpInterceptor {
 
     return next.handle(authReq).pipe(
       catchError((err: HttpErrorResponse) => {
+        // A suspended account (SPEC 20): its session is over
+        if (err.status === 403 && err.error?.message === 'Account suspended') {
+          this.expireSession();
+          return throwError(() => err);
+        }
         if (err.status !== 401) return throwError(() => err);
 
         // Auth endpoints (login, refresh, logout...) or nothing to renew with: session is over
