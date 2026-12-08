@@ -4,6 +4,7 @@ import { RouterLink } from '@angular/router';
 import { CartService } from '../../services/cart.service';
 import { AuthService } from '../../services/auth.service';
 import { ToastService } from '../../services/toast.service';
+import { UiStarsComponent } from '../ui/ui-stars.component';
 
 export type ProductCard = {
   id: number;
@@ -18,12 +19,14 @@ export type ProductCard = {
   seller?: string;
   location?: string;
   updatedAt?: string;
+  ratingAverage?: number | null;
+  ratingCount?: number;
 };
 
 @Component({
   selector: 'app-product-card',
   standalone: true,
-  imports: [CommonModule, RouterLink],
+  imports: [CommonModule, RouterLink, UiStarsComponent],
   styleUrls: ['./product-card.component.css'],
   template: `
   <article class="pcard" [routerLink]="['/product', product?.id]">
@@ -34,6 +37,10 @@ export type ProductCard = {
     </div>
     <div class="pcard__body">
       <h3 class="pcard__title font-display">{{ product?.name }}</h3>
+      <p class="pcard__rating">
+        <ui-stars *ngIf="(product?.ratingCount ?? 0) > 0; else noReviews" [value]="product?.ratingAverage ?? null" [count]="product?.ratingCount ?? 0" [size]="16" />
+        <ng-template #noReviews><span class="pcard__norating">Sin reseñas todavía</span></ng-template>
+      </p>
       <p class="pcard__desc">{{ product?.description }}</p>
       <p *ngIf="product?.seller" class="pcard__seller">{{ product?.seller }}</p>
 

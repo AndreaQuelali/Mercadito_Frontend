@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
+import * as os from 'os';
 import * as path from 'path';
 
 // Shared with e2e/run.mjs, which starts the database and Redis
@@ -57,6 +58,13 @@ export default defineConfig({
         // Semantic search without Voyage: deterministic embeddings, and a low limit so the 429 test is quick
         EMBEDDINGS_PROVIDER: 'fake',
         SEARCH_RATE_LIMIT_PER_MIN: '8',
+        // Visitors are limited per IP (SPEC 19); trusting the proxy header lets each test use its own IP
+        SEARCH_RATE_LIMIT_PER_MIN_IP: '4',
+        TRUST_PROXY: '1',
+        // Image uploads (SPEC 14): files in a temp folder, a low limit so the 429 test is quick
+        STORAGE_DRIVER: 'local',
+        LOCAL_UPLOADS_DIR: path.join(os.tmpdir(), 'mercadito-e2e-uploads'),
+        UPLOAD_RATE_LIMIT_PER_MIN: '5',
         // Shopping assistant without OpenAI: a scripted model (SPEC 09)
         LLM_PROVIDER: 'fake',
         ASSISTANT_RATE_LIMIT_PER_MIN: '30',
