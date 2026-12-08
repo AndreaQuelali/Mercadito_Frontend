@@ -8,6 +8,7 @@ declare const io: (url: string, opts?: Record<string, unknown>) => SocketIOClien
 interface SocketIOClient {
   on(event: string, cb: (...args: unknown[]) => void): void;
   emit(event: string, ...args: unknown[]): void;
+  connect(): void;
   disconnect(): void;
   connected: boolean;
 }
@@ -26,8 +27,20 @@ export class SocketService implements OnDestroy {
     if (!token) return;
 
     this.socket = io(environment.apiUrl, {
-      auth: { token },
+      // Function form: every (re)connection sends the latest access token
+      auth: (cb: (data: Record<string, unknown>) => void) => cb({ token: this.auth.getToken() }),
       transports: ['websocket'],
+    });
+
+    // The server refuses an expired token and socket.io does not retry on its own:
+    // renew the session and connect again with the new token
+    this.socket.on('connect_error', (err: unknown) => {
+      if ((err as { message?: string })?.message === 'Invalid or expired token') {
+        this.auth.refresh().subscribe({
+          next: () => this.socket?.connect(),
+          error: () => undefined, // an invalid session is handled by the HTTP interceptor
+        });
+      }
     });
 
     this.socket.on('connect', () => {
@@ -38,8 +51,46 @@ export class SocketService implements OnDestroy {
     });
 
     this.socket.on('order:status', (data: unknown) => {
-      const d = data as { orderId: number; status: string };
-      this.toast.info(`Tu pedido #${d.orderId} cambió a: ${d.status}`);
+      const d = data as { orderId: number; status: string; reason?: string };
+      const labels: Record<string, string> = {
+        pending: 'Pendiente', paid: 'Pagado', confirmed: 'Confirmado',
+        shipped: 'En camino', delivered: 'Entregado', cancelled: 'Cancelado',
+      };
+      this.toast.info(`Pedido #${d.orderId}: ${labels[d.status] ?? d.status}${d.reason ? ' — ' + d.reason : ''}`);
+    });
+
+    // Payments: the seller hears about proofs, the buyer about the verdict
+    this.socket.on('payment:proof', (data: unknown) => {
+      const d = data as { orderId: number };
+      this.toast.info(`El comprador subió el comprobante del pedido #${d.orderId}`);
+    });
+    this.socket.on('payment:confirmed', (data: unknown) => {
+      const d = data as { orderId: number };
+      this.toast.info(`Se confirmó el pago de tu pedido #${d.orderId}`);
+    });
+    this.socket.on('payment:rejected', (data: unknown) => {
+      const d = data as { orderId: number; reason?: string };
+      this.toast.show(`Rechazaron el comprobante del pedido #${d.orderId}${d.reason ? ': ' + d.reason : ''}`, 'info', 8000);
+    });
+
+    // Seller events
+    this.socket.on('order:new', (data: unknown) => {
+      const d = data as { orderId: number; items: { name: string; quantity: number }[] };
+      const count = d.items.reduce((sum, i) => sum + i.quantity, 0);
+      this.toast.info(`Nuevo pedido #${d.orderId}: ${count} ${count === 1 ? 'unidad' : 'unidades'} de tus productos`);
+    });
+
+    this.socket.on('stock:low', (data: unknown) => {
+      const d = data as { name: string; stock: number };
+      const msg = d.stock === 0
+        ? `Se agotó el stock de "${d.name}"`
+        : `Stock bajo en "${d.name}": quedan ${d.stock}`;
+      this.toast.show(msg, 'info', 6000);
+    });
+
+    this.socket.on('review:new', (data: unknown) => {
+      const d = data as { name: string; rating: number };
+      this.toast.info(`Nueva reseña de ${d.rating}★ en "${d.name}"`);
     });
   }
 

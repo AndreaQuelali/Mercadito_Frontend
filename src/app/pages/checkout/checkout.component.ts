@@ -1,110 +1,210 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { UiEmptyComponent } from '../../components/ui/ui-empty.component';
 import { CommonModule } from '@angular/common';
-import { Router, RouterLink } from '@angular/router';
-import { CartService } from '../../services/cart.service';
+import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
+import { CartService, CheckoutRequest, Fulfillment, PaymentMethod, commonPaymentMethods } from '../../services/cart.service';
 import { ToastService } from '../../services/toast.service';
 
 @Component({
   selector: 'app-checkout',
   standalone: true,
-  imports: [CommonModule, RouterLink],
+  imports: [UiEmptyComponent, CommonModule, FormsModule, RouterLink],
   template: `
-  <main class="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
-
-    <!-- Success state -->
-    <div *ngIf="orderId()" class="flex flex-col items-center text-center py-12">
-      <div class="w-20 h-20 rounded-full bg-brand-50 flex items-center justify-center mb-6">
-        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="h-10 w-10 text-brand-600">
-          <path fill-rule="evenodd" d="M2.25 12c0-5.385 4.365-9.75 9.75-9.75s9.75 4.365 9.75 9.75-4.365 9.75-9.75 9.75S2.25 17.385 2.25 12Zm13.36-1.814a.75.75 0 1 0-1.22-.872l-3.236 4.53L9.53 12.22a.75.75 0 0 0-1.06 1.06l2.25 2.25a.75.75 0 0 0 1.14-.094l3.75-5.25Z" clip-rule="evenodd"/>
-        </svg>
-      </div>
-      <h1 class="text-3xl font-bold text-slate-900 mb-2">¡Pedido confirmado!</h1>
-      <p class="text-slate-500 mb-2">Tu pedido fue creado exitosamente.</p>
-      <p class="text-sm font-mono bg-slate-100 text-slate-700 px-4 py-2 rounded-lg mb-8">
-        Orden #{{ orderId() }}
+  <main class="ui-page max-w-3xl">
+    <div *ngIf="orderIds().length" class="space-y-6 py-8">
+      <h1 class="ui-title">¡Pedido confirmado!</h1>
+      <p class="ui-lead">
+        {{ orderIds().length === 1 ? 'Tu pedido fue creado.' : 'Creamos un pedido por cada puesto.' }}
+        {{ doneFulfillment() === 'delivery' ? 'Coordina la entrega con cada puesto.' : 'Coordina el retiro con cada puesto.' }}
       </p>
-      <div class="flex gap-3">
-        <a routerLink="/orders" class="inline-flex items-center gap-2 bg-brand-600 hover:bg-brand-700 text-white font-semibold py-2.5 px-6 rounded-full transition">
-          Ver mis pedidos
-        </a>
-        <a routerLink="/products" class="inline-flex items-center gap-2 border border-slate-300 hover:bg-slate-50 text-slate-700 font-medium py-2.5 px-6 rounded-full transition">
-          Seguir comprando
-        </a>
+      <ul class="space-y-2">
+        <li *ngFor="let id of orderIds()" class="ui-panel inline-block text-xl font-semibold mr-3">
+          Orden #{{ id }}
+          <a *ngIf="donePayment() === 'qr_transfer'" [routerLink]="['/orders', id, 'pay']" class="ui-btn ui-btn-sm ml-3">Pagar</a>
+        </li>
+      </ul>
+      <p *ngIf="donePayment() === 'qr_transfer'" class="ui-lead">Paga cada pedido por QR o transferencia y sube el comprobante.</p>
+      <div class="flex flex-wrap gap-3">
+        <a routerLink="/orders" class="ui-btn">Ver mis pedidos</a>
+        <a routerLink="/products" class="ui-btn ui-btn-ghost">Seguir comprando</a>
       </div>
     </div>
 
-    <!-- Checkout form -->
-    <div *ngIf="!orderId()">
-      <h1 class="text-2xl font-bold text-slate-900 mb-8">Confirmar pedido</h1>
+    <div *ngIf="!orderIds().length" class="space-y-8">
+      <h1 class="ui-title">Confirmar pedido</h1>
 
-      <div *ngIf="cart.items().length === 0" class="text-slate-500 py-12 text-center">
-        Tu carrito está vacío.
-        <a routerLink="/products" class="text-brand-600 hover:underline block mt-2">Explorar productos</a>
-      </div>
+      <ui-empty *ngIf="cart.items().length === 0" icon="cart" title="Tu carrito está vacío" text="Agrega productos para poder confirmar un pedido.">
+        <a routerLink="/products" class="ui-btn">Explorar productos</a>
+      </ui-empty>
 
-      <div *ngIf="cart.items().length > 0" class="space-y-6">
-        <!-- Order summary -->
-        <div class="bg-white rounded-2xl border border-slate-200 p-6">
-          <h2 class="font-semibold text-slate-900 mb-4">Resumen del pedido</h2>
-          <div class="space-y-3">
-            <div *ngFor="let item of cart.items()" class="flex items-center gap-4">
-              <img [src]="item.product.image" [alt]="item.product.name"
-                   class="w-14 h-14 object-cover rounded-lg shrink-0" />
-              <div class="flex-1 min-w-0">
-                <p class="font-medium text-slate-900 truncate">{{ item.product.name }}</p>
-                <p class="text-sm text-slate-500">{{ item.quantity }} × Bs {{ item.product.price | number:'1.2-2' }}</p>
-              </div>
-              <span class="font-semibold text-slate-900">Bs {{ (item.quantity * item.product.price) | number:'1.2-2' }}</span>
+      <form *ngIf="cart.items().length > 0" class="space-y-6" (ngSubmit)="placeOrder()" novalidate>
+        <fieldset class="ui-panel space-y-4">
+          <legend class="ui-h2 mb-2">¿Cómo recibes tu compra?</legend>
+          <div class="grid gap-3 sm:grid-cols-2">
+            <label class="ui-panel flex items-start gap-3 cursor-pointer" [class.border-primary]="fulfillment() === 'pickup'">
+              <input id="fulfillment-pickup" type="radio" name="fulfillment" value="pickup"
+                     [ngModel]="fulfillment()" (ngModelChange)="fulfillment.set($event)" class="mt-1" />
+              <span><strong>Retiro en el puesto</strong><br /><span class="text-text-muted">Pasas a recoger tu pedido.</span></span>
+            </label>
+            <label class="ui-panel flex items-start gap-3 cursor-pointer" [class.border-primary]="fulfillment() === 'delivery'">
+              <input id="fulfillment-delivery" type="radio" name="fulfillment" value="delivery"
+                     [ngModel]="fulfillment()" (ngModelChange)="fulfillment.set($event)" class="mt-1" />
+              <span><strong>Entrega a domicilio</strong><br /><span class="text-text-muted">Te lo llevan a tu dirección.</span></span>
+            </label>
+          </div>
+
+          <div *ngIf="fulfillment() === 'delivery'" class="space-y-4">
+            <div>
+              <label for="checkout-address" class="ui-label">Dirección</label>
+              <input id="checkout-address" name="address" type="text" maxlength="200" class="ui-field"
+                     [ngModel]="address()" (ngModelChange)="address.set($event)" placeholder="Calle, número, zona"
+                     [attr.aria-invalid]="submitted() && !address().trim() ? 'true' : null" aria-describedby="checkout-address-error" />
+              <p id="checkout-address-error" *ngIf="submitted() && !address().trim()" class="ui-alert-error mt-2" role="alert">La dirección es obligatoria.</p>
+            </div>
+            <div>
+              <label for="checkout-ref" class="ui-label">Referencia</label>
+              <input id="checkout-ref" name="addressRef" type="text" maxlength="200" class="ui-field"
+                     [ngModel]="addressRef()" (ngModelChange)="addressRef.set($event)" placeholder="Portón verde, frente a la panadería"
+                     [attr.aria-invalid]="submitted() && !addressRef().trim() ? 'true' : null" aria-describedby="checkout-ref-error" />
+              <p id="checkout-ref-error" *ngIf="submitted() && !addressRef().trim()" class="ui-alert-error mt-2" role="alert">La referencia es obligatoria.</p>
             </div>
           </div>
-          <hr class="my-4 border-slate-100">
-          <div class="flex justify-between text-lg font-bold text-slate-900">
-            <span>Total</span>
-            <span class="text-brand-600">Bs {{ cart.total() | number:'1.2-2' }}</span>
+
+          <label class="block">
+            <span class="ui-label">Teléfono de contacto</span>
+            <input id="checkout-phone" name="contactPhone" type="tel" maxlength="30" class="ui-field"
+                   [ngModel]="contactPhone()" (ngModelChange)="contactPhone.set($event)" placeholder="Si lo dejas vacío usamos el de tu perfil" />
+          </label>
+          <label class="block">
+            <span class="ui-label">Nota para el puesto (opcional)</span>
+            <textarea id="checkout-note" name="note" rows="2" maxlength="300" class="ui-field"
+                      [ngModel]="note()" (ngModelChange)="note.set($event)" placeholder="Horario, indicaciones…"></textarea>
+          </label>
+        </fieldset>
+
+        <fieldset class="ui-panel space-y-4" id="payment-methods">
+          <legend class="ui-h2 mb-2">¿Cómo pagas?</legend>
+          <p *ngIf="methods().length === 0" class="ui-alert-error" role="alert" id="payment-none">
+            Los puestos de tu compra no tienen un método de pago en común. Compra por separado en cada puesto.
+          </p>
+          <div *ngIf="methods().length > 0" class="grid gap-3 sm:grid-cols-2">
+            <label *ngIf="methods().includes('cash_on_delivery')" class="ui-panel flex items-start gap-3 cursor-pointer" [class.border-primary]="method() === 'cash_on_delivery'">
+              <input id="pay-cash" type="radio" name="paymentMethod" value="cash_on_delivery"
+                     [ngModel]="method()" (ngModelChange)="paymentChoice.set($event)" class="mt-1" />
+              <span><strong>Pago contra entrega</strong><br /><span class="text-text-muted">Pagas al recibir o al retirar.</span></span>
+            </label>
+            <label *ngIf="methods().includes('qr_transfer')" class="ui-panel flex items-start gap-3 cursor-pointer" [class.border-primary]="method() === 'qr_transfer'">
+              <input id="pay-qr" type="radio" name="paymentMethod" value="qr_transfer"
+                     [ngModel]="method()" (ngModelChange)="paymentChoice.set($event)" class="mt-1" />
+              <span><strong>QR o transferencia</strong><br /><span class="text-text-muted">Pagas ahora y subes el comprobante.</span></span>
+            </label>
           </div>
+        </fieldset>
+
+        <div class="ui-panel space-y-6">
+          <h2 class="ui-h2">Resumen del pedido</h2>
+          <section *ngFor="let group of cart.groups()" class="space-y-4" [attr.data-seller]="group.sellerId">
+            <header class="flex flex-wrap items-baseline justify-between gap-2 border-b-2 border-dotted border-text-main pb-2">
+              <h3 class="text-xl font-bold">{{ group.businessName }}</h3>
+              <p *ngIf="fulfillment() === 'pickup'" class="text-text-muted">
+                Retiro en: {{ group.location || 'consulta la ubicación con el puesto' }}
+              </p>
+            </header>
+            <ul class="space-y-4">
+              <li *ngFor="let item of group.items" class="flex items-center gap-4">
+                <img [src]="item.product.image" [alt]="item.product.name" class="w-16 h-16 object-cover shrink-0" />
+                <div class="flex-1 min-w-0">
+                  <p class="font-semibold text-lg">{{ item.product.name }}</p>
+                  <p class="text-text-muted">{{ item.quantity }} × Bs {{ item.product.price | number:'1.2-2' }}</p>
+                </div>
+                <span class="text-lg font-bold">Bs {{ (item.quantity * item.product.price) | number:'1.2-2' }}</span>
+              </li>
+            </ul>
+            <p *ngIf="cart.groups().length > 1" class="flex justify-between text-text-muted">
+              <span>Subtotal del puesto</span><span>Bs {{ group.subtotal | number:'1.2-2' }}</span>
+            </p>
+          </section>
+          <p *ngIf="cart.groups().length > 1" class="text-text-muted">
+            Tu compra tiene productos de {{ cart.groups().length }} puestos: se crea un pedido por puesto.
+          </p>
+          <p class="flex justify-between items-baseline text-2xl font-bold pt-4 border-t-4 border-dotted border-text-main">
+            <span>Total</span>
+            <span>Bs {{ cart.total() | number:'1.2-2' }}</span>
+          </p>
         </div>
 
-        <div *ngIf="errorMsg()" class="text-red-600 text-sm bg-red-50 border border-red-200 rounded-xl px-4 py-3">
-          {{ errorMsg() }}
-        </div>
+        <p *ngIf="errorMsg()" class="ui-alert-error" role="alert">{{ errorMsg() }}</p>
 
-        <div class="flex gap-3">
-          <button
-            (click)="placeOrder()"
-            [disabled]="placing()"
-            class="flex-1 flex items-center justify-center gap-2 bg-slate-900 hover:bg-slate-700 text-white font-semibold py-3.5 rounded-full transition disabled:opacity-50"
-          >
-            <span *ngIf="placing()" class="h-4 w-4 border-2 border-white border-t-transparent rounded-full animate-spin"></span>
+        <div class="flex flex-wrap gap-3">
+          <button id="checkout-confirm" type="submit" [disabled]="placing() || methods().length === 0" class="ui-btn flex-1 sm:flex-none">
+            <span *ngIf="placing()" class="h-4 w-4 border-2 border-current border-t-transparent rounded-full animate-spin"></span>
             Confirmar pedido
           </button>
-          <a routerLink="/cart" class="inline-flex items-center gap-2 border border-slate-300 hover:bg-slate-50 text-slate-700 font-medium py-3 px-6 rounded-full transition">
-            Volver al carrito
-          </a>
+          <a routerLink="/cart" class="ui-btn ui-btn-ghost">Volver al carrito</a>
         </div>
-      </div>
+      </form>
     </div>
   </main>
   `
 })
 export class CheckoutComponent implements OnInit {
   cart = inject(CartService);
-  private router = inject(Router);
   private toast = inject(ToastService);
 
-  orderId = signal<number | null>(null);
+  fulfillment = signal<Fulfillment>('pickup');
+  address = signal('');
+  addressRef = signal('');
+  contactPhone = signal('');
+  note = signal('');
+
+  /** Methods every stand of the cart accepts; the buyer picks one of them */
+  methods = computed(() => commonPaymentMethods(this.cart.groups()));
+  paymentChoice = signal<PaymentMethod | null>(null);
+  method = computed<PaymentMethod | null>(() => {
+    const options = this.methods();
+    const choice = this.paymentChoice();
+    return choice && options.includes(choice) ? choice : options[0] ?? null;
+  });
+  donePayment = signal<PaymentMethod>('cash_on_delivery');
+
+  orderIds = signal<number[]>([]);
+  doneFulfillment = signal<Fulfillment>('pickup');
   placing = signal(false);
+  submitted = signal(false);
   errorMsg = signal<string | null>(null);
+
+  /** The delivery body the API expects; pickup never sends an address. */
+  private request = computed<CheckoutRequest>(() => {
+    const body: CheckoutRequest = { fulfillment: this.fulfillment() };
+    const method = this.method();
+    if (method) body.paymentMethod = method;
+    if (this.fulfillment() === 'delivery') {
+      body.address = this.address().trim();
+      body.addressRef = this.addressRef().trim();
+    }
+    if (this.contactPhone().trim()) body.contactPhone = this.contactPhone().trim();
+    if (this.note().trim()) body.note = this.note().trim();
+    return body;
+  });
 
   ngOnInit(): void {
     this.cart.load().subscribe();
   }
 
   placeOrder(): void {
-    this.placing.set(true);
+    this.submitted.set(true);
     this.errorMsg.set(null);
-    this.cart.checkout().subscribe({
+    const body = this.request();
+    if (!body.paymentMethod) return;
+    if (body.fulfillment === 'delivery' && (!body.address || !body.addressRef)) return;
+
+    this.placing.set(true);
+    this.cart.checkout(body).subscribe({
       next: (res) => {
-        this.orderId.set(res.orderId);
+        this.doneFulfillment.set(body.fulfillment);
+        this.donePayment.set(body.paymentMethod ?? 'cash_on_delivery');
+        this.orderIds.set(res.orders.map((o) => o.id));
         this.placing.set(false);
         this.toast.success('¡Pedido realizado exitosamente!');
       },

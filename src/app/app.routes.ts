@@ -65,6 +65,11 @@ export const appRoutes: Routes = [
     loadComponent: () => import('./pages/orders/orders.component').then((m) => m.OrdersComponent),
     canActivate: [authGuard],
   },
+  {
+    path: 'orders/:id/pay',
+    loadComponent: () => import('./pages/order-pay/order-pay.component').then((m) => m.OrderPayComponent),
+    canActivate: [authGuard],
+  },
 
   {
     path: 'seller/onboarding',
@@ -113,18 +118,16 @@ export const appRoutes: Routes = [
       {
         path: 'sales',
         loadComponent: () =>
-          import('./pages/dashboard/seller-placeholder.component').then(
-            (m) => m.SellerPlaceholderComponent
+          import('./pages/dashboard/seller-sales.component').then(
+            (m) => m.SellerSalesComponent
           ),
-        data: { title: 'Ventas' },
       },
       {
         path: 'inventory',
         loadComponent: () =>
-          import('./pages/dashboard/seller-placeholder.component').then(
-            (m) => m.SellerPlaceholderComponent
+          import('./pages/dashboard/seller-inventory.component').then(
+            (m) => m.SellerInventoryComponent
           ),
-        data: { title: 'Inventario' },
       },
       {
         path: 'store',
@@ -136,10 +139,9 @@ export const appRoutes: Routes = [
       {
         path: 'settings',
         loadComponent: () =>
-          import('./pages/dashboard/seller-placeholder.component').then(
-            (m) => m.SellerPlaceholderComponent
+          import('./pages/dashboard/seller-settings-notifications.component').then(
+            (m) => m.SellerSettingsNotificationsComponent
           ),
-        data: { title: 'Configuración' },
       },
     ],
   },
