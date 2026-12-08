@@ -3,6 +3,8 @@ import { CommonModule } from '@angular/common';
 import { UiEmptyComponent } from '../../components/ui/ui-empty.component';
 import { RouterLink } from '@angular/router';
 import { SalesStatus, SalesSummary, SellerService } from '../../services/seller.service';
+import { SalesChartComponent } from './sales-chart.component';
+import { Variation, formatMoney, variation } from './sales-math';
 
 interface Period {
   key: '7d' | '30d' | '90d' | 'all';
@@ -30,24 +32,24 @@ const STATUS_ORDER: { key: SalesStatus; label: string; counts: boolean }[] = [
 @Component({
   selector: 'app-seller-sales',
   standalone: true,
-  imports: [CommonModule, RouterLink, UiEmptyComponent],
+  imports: [CommonModule, RouterLink, UiEmptyComponent, SalesChartComponent],
   template: `
   <main class="ui-page space-y-8">
     <header class="flex flex-wrap items-end justify-between gap-5">
       <div class="space-y-3">
         <h1 class="ui-title">Ventas</h1>
-        <p class="ui-lead">
-          Ingresos de pedidos pagados, confirmados, en camino y entregados.
-          Los pendientes y cancelados no suman.
-        </p>
+        <p class="ui-lead">Cómo van tus ingresos en el tiempo.</p>
       </div>
 
-      <div role="group" aria-label="Período" class="flex flex-wrap gap-2">
-        <button *ngFor="let p of periods" type="button" [id]="'sales-period-' + p.key"
-                (click)="select(p)" [attr.aria-pressed]="period().key === p.key"
-                class="ui-chip" [class.is-active]="period().key === p.key">
-          {{ p.label }}
-        </button>
+      <div class="flex flex-col items-end gap-1.5">
+        <div role="group" aria-label="Período" class="flex flex-wrap gap-2">
+          <button *ngFor="let p of periods" type="button" [id]="'sales-period-' + p.key"
+                  (click)="select(p)" [attr.aria-pressed]="period().key === p.key"
+                  class="ui-chip" [class.is-active]="period().key === p.key">
+            {{ p.label }}
+          </button>
+        </div>
+        <p id="sales-range" class="m-0 text-[13px] text-text-muted">{{ rangeText() }}</p>
       </div>
     </header>
 
@@ -75,19 +77,40 @@ const STATUS_ORDER: { key: SalesStatus; label: string; counts: boolean }[] = [
       <ng-container *ngIf="!isEmpty()">
         <!-- Totals -->
         <section aria-label="Resumen" class="grid gap-4 sm:grid-cols-3">
-          <div class="ui-panel">
+          <div class="ui-panel sm:col-span-3 lg:col-span-1">
             <p class="text-text-muted">Ingresos</p>
             <p id="sales-total" class="ui-title mt-1">Bs {{ money(s.total) }}</p>
+            <ng-container *ngTemplateOutlet="delta; context: { v: revenueDelta() }"></ng-container>
           </div>
           <div class="ui-panel">
             <p class="text-text-muted">Pedidos</p>
             <p id="sales-orders" class="ui-title mt-1">{{ s.ordersCount }}</p>
+            <ng-container *ngTemplateOutlet="delta; context: { v: ordersDelta() }"></ng-container>
           </div>
           <div class="ui-panel">
             <p class="text-text-muted">Unidades vendidas</p>
             <p id="sales-units" class="ui-title mt-1">{{ s.unitsSold }}</p>
+            <ng-container *ngTemplateOutlet="delta; context: { v: unitsDelta() }"></ng-container>
           </div>
         </section>
+
+        <ng-template #delta let-v="v">
+          <p *ngIf="v" class="m-0 mt-1 text-[13px] text-text-muted" data-testid="sales-delta">
+            <span class="font-bold" [class.text-accent-green]="v.direction === 'up'" [class.text-danger]="v.direction === 'down'">{{ v.label }}</span>
+            {{ comparedWith() }}
+          </p>
+        </ng-template>
+
+        <section *ngIf="s.series.points.length" aria-labelledby="chart-title" class="ui-panel">
+          <h2 id="chart-title" class="ui-h2">Ingresos por {{ bucketName() }}</h2>
+          <div class="mt-4">
+            <app-sales-chart [points]="s.series.points" [bucketType]="s.series.bucket"></app-sales-chart>
+          </div>
+        </section>
+
+        <p class="m-0 text-[13px] text-text-muted">
+          Suman los pedidos pagados, confirmados, en camino y entregados. Los pendientes y cancelados no suman.
+        </p>
 
         <div class="grid gap-4 lg:grid-cols-5">
           <!-- Top products -->
@@ -170,7 +193,7 @@ export class SellerSalesComponent implements OnInit {
     this.loading.set(true);
     this.error.set(false);
 
-    this.sellerSvc.getSales(this.rangeFor(this.period())).subscribe({
+    this.sellerSvc.getSales({ ...this.rangeFor(this.period()), tz: this.timeZone() }).subscribe({
       next: (summary) => {
         if (id !== this.requestId) return;
         this.summary.set(summary);
@@ -184,8 +207,37 @@ export class SellerSalesComponent implements OnInit {
     });
   }
 
-  money(value: string): string {
-    return Number(value).toLocaleString('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  money = formatMoney;
+
+  revenueDelta = computed<Variation | null>(() => {
+    const s = this.summary();
+    return s?.previous ? variation(Number(s.total), Number(s.previous.total)) : null;
+  });
+  ordersDelta = computed<Variation | null>(() => {
+    const s = this.summary();
+    return s?.previous ? variation(s.ordersCount, s.previous.ordersCount) : null;
+  });
+  unitsDelta = computed<Variation | null>(() => {
+    const s = this.summary();
+    return s?.previous ? variation(s.unitsSold, s.previous.unitsSold) : null;
+  });
+
+  comparedWith(): string {
+    const days = this.period().days;
+    return days ? `vs. los ${days} días anteriores` : '';
+  }
+
+  bucketName(): string {
+    const b = this.summary()?.series.bucket;
+    return b === 'week' ? 'semana' : b === 'month' ? 'mes' : 'día';
+  }
+
+  /** The real range behind the selected period, e.g. "9 nov – 8 dic" */
+  rangeText(): string {
+    const { from, to } = this.rangeFor(this.period());
+    if (!from || !to) return 'Desde tu primera venta hasta hoy';
+    const fmt = (d: Date) => d.toLocaleDateString('es-BO', { day: 'numeric', month: 'short' });
+    return `${fmt(from)} – ${fmt(to)}`;
   }
 
   /** One color per status, all with cream text; cancelled is solid red so it reads on the panel */
@@ -206,11 +258,21 @@ export class SellerSalesComponent implements OnInit {
   }
 
   /** The last N days, counting today, from local midnight (so days match the seller's timezone) */
-  private rangeFor(period: Period): { from?: Date } {
+  private rangeFor(period: Period): { from?: Date; to?: Date } {
     if (period.days === null) return {};
     const from = new Date();
     from.setHours(0, 0, 0, 0);
     from.setDate(from.getDate() - (period.days - 1));
-    return { from };
+    const to = new Date();
+    to.setHours(23, 59, 59, 999);
+    return { from, to };
+  }
+
+  private timeZone(): string | undefined {
+    try {
+      return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
+    } catch {
+      return undefined;
+    }
   }
 }

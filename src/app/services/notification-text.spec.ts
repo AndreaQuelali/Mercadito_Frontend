@@ -31,6 +31,13 @@ describe('describeNotification (SPEC 17)', () => {
     expect(d('payment:rejected', { orderId: 3, reason: 'Borroso' })).toEqual({ icon: 'payment', text: 'Rechazaron el comprobante del pedido #3: Borroso', link: '/orders/3/pay' });
   });
 
+  it('tells the seller a product was hidden, with the reason, and when it is back', () => {
+    expect(d('product:hidden', { name: 'Tomate', reason: 'Foto inapropiada' })).toEqual({
+      icon: 'info', text: 'Tomate se ocultó: Foto inapropiada', link: '/dashboard/products',
+    });
+    expect(d('product:shown', { name: 'Tomate' }).text).toBe('Tomate vuelve a estar visible');
+  });
+
   it('an unknown type or an incomplete payload shows a generic text without breaking', () => {
     expect(d('algo:nuevo', { x: 1 })).toEqual({ icon: 'info', text: 'Tienes un aviso nuevo', link: null });
     expect(d('review:new', {}).link).toBeNull();
