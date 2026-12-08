@@ -12,6 +12,8 @@ export type SellerProduct = {
   category?: string;
   featured?: boolean;
   location?: string;
+  hidden?: boolean;
+  hiddenReason?: string | null;
 };
 
 @Component({
@@ -24,8 +26,12 @@ export type SellerProduct = {
     <div class="flex-1 space-y-2 min-w-0">
       <div class="flex items-center gap-3 flex-wrap">
         <h3 class="font-display text-2xl font-bold leading-tight">{{ product?.name }}</h3>
+        <span *ngIf="product?.hidden" class="ui-tag st-pending" data-testid="hidden-badge">Oculto por administración</span>
         <span *ngIf="product?.featured" class="ui-tag" style="background: var(--color-secondary); color: var(--color-text-on-secondary)">Destacado</span>
       </div>
+      <p *ngIf="product?.hidden" class="ui-alert-error" role="status" data-testid="hidden-reason">
+        Este producto no se ve en el catálogo. Motivo: {{ product?.hiddenReason || 'sin motivo indicado' }}
+      </p>
       <p class="text-text-muted">{{ product?.description }}</p>
 
       <dl class="grid grid-cols-2 md:grid-cols-4 gap-4 pt-2">

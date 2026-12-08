@@ -8,6 +8,8 @@ import { ReviewService, ReviewPage, ReviewStatus, Review, REVIEW_COMMENT_MAX } f
 import { UiStarInputComponent, UiStarsComponent } from '../../components/ui/ui-stars.component';
 import { AuthService } from '../../services/auth.service';
 import { ToastService } from '../../services/toast.service';
+import { AdminService } from '../../services/admin.service';
+import { AdminReasonComponent } from '../admin/admin-reason.component';
 
 const CATEGORY_LABELS: Record<string, string> = {
   verduras: 'Verduras', frutas: 'Frutas', panaderia: 'Panadería',
@@ -20,7 +22,7 @@ const UNIT_LABELS: Record<string, string> = {
 @Component({
   selector: 'app-product-detail',
   standalone: true,
-  imports: [CommonModule, RouterLink, FormsModule, UiStarsComponent, UiStarInputComponent],
+  imports: [CommonModule, RouterLink, FormsModule, UiStarsComponent, UiStarInputComponent, AdminReasonComponent],
   template: `
   <main class="ui-page">
     <a routerLink="/products" class="ui-link inline-flex items-center gap-2 mb-8">
@@ -164,6 +166,11 @@ const UNIT_LABELS: Record<string, string> = {
             </div>
             <p *ngIf="r.comment" class="text-text-main">{{ r.comment }}</p>
             <p class="text-sm text-text-muted mt-2">{{ r.createdAt | date: 'dd/MM/yyyy' }}</p>
+            <ng-container *ngIf="auth.isAdmin()">
+              <button type="button" class="ui-btn ui-btn-sm ui-btn-ghost mt-2" [id]="'admin-delete-review-' + r.id" (click)="moderating.set(moderating() === r.id ? null : r.id)">Eliminar (admin)</button>
+              <app-admin-reason *ngIf="moderating() === r.id" title="Eliminar esta reseña" confirmText="Eliminar reseña" [danger]="true"
+                [busy]="savingReview()" (confirmed)="adminDelete(r, $event)" (cancel)="moderating.set(null)" />
+            </ng-container>
           </article>
         </div>
         <p *ngIf="reviewPage() && reviewPage()!.count === 0 && !loadingReviews()" class="text-lg text-text-muted" id="no-reviews">
@@ -187,6 +194,8 @@ export class ProductDetailComponent implements OnInit {
   private cartSvc = inject(CartService);
   private reviewSvc = inject(ReviewService);
   private toastSvc = inject(ToastService);
+  private adminSvc = inject(AdminService);
+  moderating = signal<number | null>(null);
   auth = inject(AuthService);
 
   product = signal<ProductDto | null>(null);
@@ -309,6 +318,23 @@ export class ProductDetailComponent implements OnInit {
       error: (err) => {
         this.savingReview.set(false);
         this.reviewError.set(this.messageFor(err));
+      },
+    });
+  }
+
+  /** An admin removes someone else's review with a reason; the average updates because it is computed (SPEC 20) */
+  adminDelete(review: Review, reason: string): void {
+    this.savingReview.set(true);
+    this.adminSvc.deleteReview(review.id, reason).subscribe({
+      next: () => {
+        this.savingReview.set(false);
+        this.moderating.set(null);
+        this.toastSvc.success('Reseña eliminada');
+        this.loadReviews(1);
+      },
+      error: () => {
+        this.savingReview.set(false);
+        this.toastSvc.error('No se pudo eliminar la reseña');
       },
     });
   }

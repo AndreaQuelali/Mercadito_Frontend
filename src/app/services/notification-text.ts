@@ -92,6 +92,15 @@ export function describeNotification(n: Pick<AppNotification, 'type' | 'payload'
         link: productId !== null ? `/product/${productId}` : null,
       };
     }
+    case 'product:hidden': {
+      const name = str(p['name']) ?? 'Un producto';
+      const reason = str(p['reason']);
+      return { icon: 'info', text: `${name} se ocultó${reason ? `: ${reason}` : ''}`, link: '/dashboard/products' };
+    }
+    case 'product:shown': {
+      const name = str(p['name']) ?? 'Un producto';
+      return { icon: 'info', text: `${name} vuelve a estar visible`, link: '/dashboard/products' };
+    }
     case 'payment:proof':
       return { icon: 'payment', text: `El comprador subió el comprobante del pedido ${order}`.trim(), link: '/dashboard/orders' };
     case 'payment:confirmed':

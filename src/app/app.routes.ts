@@ -178,6 +178,21 @@ export const appRoutes: Routes = [
   },
 
   {
+    path: 'admin/users',
+    loadComponent: () => import('./pages/admin/admin-users.component').then((m) => m.AdminUsersComponent),
+    canActivate: [authGuard, adminGuard],
+  },
+  {
+    path: 'admin/products',
+    loadComponent: () => import('./pages/admin/admin-products.component').then((m) => m.AdminProductsComponent),
+    canActivate: [authGuard, adminGuard],
+  },
+  {
+    path: 'admin/audit',
+    loadComponent: () => import('./pages/admin/admin-audit.component').then((m) => m.AdminAuditComponent),
+    canActivate: [authGuard, adminGuard],
+  },
+  {
     path: 'terminos',
     data: { doc: 'terms' },
     loadComponent: () => import('./pages/legal/legal-page.component').then((m) => m.LegalPageComponent),
