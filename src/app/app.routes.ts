@@ -72,6 +72,18 @@ export const appRoutes: Routes = [
   },
 
   {
+    path: 'account',
+    loadComponent: () => import('./pages/account/account.component').then((m) => m.AccountComponent),
+    canActivate: [authGuard],
+  },
+  {
+    path: 'account/confirm-email',
+    loadComponent: () =>
+      import('./pages/account/confirm-email.component').then((m) => m.ConfirmEmailComponent),
+    canActivate: [authGuard],
+  },
+
+  {
     path: 'seller/onboarding',
     loadComponent: () =>
       import('./pages/seller/seller-onboarding.component').then(

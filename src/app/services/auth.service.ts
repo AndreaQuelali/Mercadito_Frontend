@@ -40,7 +40,9 @@ const REFRESH_KEY = 'mercadito_refresh_token';
 function parseJwt(token: string): AuthUser | null {
   try {
     const payload = token.split('.')[1];
-    const decoded = JSON.parse(atob(payload));
+    // base64url -> bytes -> UTF-8, so names with accents (Lucía) do not come out garbled
+    const bytes = Uint8Array.from(atob(payload.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+    const decoded = JSON.parse(new TextDecoder().decode(bytes));
     const role: UserRole = decoded.role === 'admin' ? 'admin' : 'user';
     return {
       sub: decoded.sub,
@@ -86,6 +88,10 @@ export class AuthService {
 
   getToken(): string | null {
     return this._token();
+  }
+
+  getRefreshToken(): string | null {
+    return localStorage.getItem(REFRESH_KEY);
   }
 
   hasRefreshToken(): boolean {
