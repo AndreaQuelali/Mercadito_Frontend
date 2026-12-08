@@ -8,6 +8,7 @@ import { AssistantLauncherComponent } from './components/assistant/assistant-lau
 import { SocketService } from './services/socket.service';
 import { AuthService } from './services/auth.service';
 import { ThemeService } from './services/theme.service';
+import { NotificationService } from './services/notification.service';
 
 @Component({
   standalone: true,
@@ -26,6 +27,7 @@ export class AppComponent implements OnInit {
   private socket = inject(SocketService);
   private router = inject(Router);
   private theme = inject(ThemeService);
+  private notifications = inject(NotificationService);
 
   showGlobalHeader = signal(true);
 
@@ -38,9 +40,12 @@ export class AppComponent implements OnInit {
 
     effect(() => {
       if (this.auth.isLoggedIn()) {
+        // untracked by design: refreshing must not re-run this effect
+        queueMicrotask(() => this.notifications.start());
         setTimeout(() => this.socket.connect(), 1000);
       } else {
         this.socket.disconnect();
+        this.notifications.reset();
       }
     });
   }

@@ -72,6 +72,12 @@ export const appRoutes: Routes = [
   },
 
   {
+    path: 'notifications',
+    loadComponent: () =>
+      import('./pages/notifications/notifications.component').then((m) => m.NotificationsComponent),
+    canActivate: [authGuard],
+  },
+  {
     path: 'account',
     loadComponent: () => import('./pages/account/account.component').then((m) => m.AccountComponent),
     canActivate: [authGuard],

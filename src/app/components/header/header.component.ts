@@ -6,11 +6,12 @@ import { AuthService } from '../../services/auth.service';
 import { CartService } from '../../services/cart.service';
 import { UiLogoComponent } from '../ui/ui-logo.component';
 import { ThemeService } from '../../services/theme.service';
+import { NotificationBellComponent } from '../notification-bell/notification-bell.component';
 
 @Component({
   selector: 'app-header',
   standalone: true,
-  imports: [CommonModule, RouterLink, RouterLinkActive, UiLogoComponent],
+  imports: [CommonModule, RouterLink, RouterLinkActive, UiLogoComponent, NotificationBellComponent],
   template: `
   <header class="app-header">
     <div class="app-header__inner">
@@ -55,6 +56,8 @@ import { ThemeService } from '../../services/theme.service';
             routerLinkActive="is-active"
             class="nav-text hidden-sm"
           >Mis pedidos</a>
+
+          <app-notification-bell></app-notification-bell>
 
           <a routerLink="/cart" class="icon-btn" aria-label="Carrito">
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="h-5 w-5">
