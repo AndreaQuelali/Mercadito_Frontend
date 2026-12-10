@@ -7,7 +7,7 @@ import { of } from 'rxjs';
 import { AssistantLauncherComponent, isMarketplacePath } from './assistant-launcher.component';
 import { AuthService } from '../../services/auth.service';
 import { CartService } from '../../services/cart.service';
-import { CONVERSATION_KEY, NOTICE_KEY, SUGGESTIONS } from '../../services/assistant.service';
+import { AssistantService, CONVERSATION_KEY, NOTICE_KEY, SUGGESTIONS, VOICE_MODE_KEY } from '../../services/assistant.service';
 import { environment } from '../../../environments/environment';
 
 const BASE = `${environment.apiUrl}/assistant`;
@@ -37,6 +37,8 @@ describe('isMarketplacePath', () => {
   });
 });
 
+const originalMediaRecorder = (window as unknown as Record<string, unknown>)['MediaRecorder'];
+
 describe('AssistantLauncherComponent', () => {
   let fixture: ComponentFixture<AssistantLauncherComponent>;
   let http: HttpTestingController;
@@ -54,12 +56,15 @@ describe('AssistantLauncherComponent', () => {
     fixture.detectChanges();
   }
 
-  async function setup(opts: { url?: string; enabled?: boolean; logged?: boolean; stored?: string; notice?: boolean } = {}) {
+  async function setup(opts: { url?: string; enabled?: boolean; logged?: boolean; stored?: string; notice?: boolean; voice?: { stt: boolean; tts: boolean }; recorder?: boolean } = {}) {
     sessionStorage.clear();
     localStorage.removeItem(NOTICE_KEY);
     if (opts.notice !== false) localStorage.setItem(NOTICE_KEY, 'accepted');
     if (opts.stored) sessionStorage.setItem(CONVERSATION_KEY, opts.stored);
     loggedIn = signal(opts.logged ?? true);
+    localStorage.removeItem(VOICE_MODE_KEY);
+    // A browser that can record (the spec never touches a real microphone)
+    (window as unknown as Record<string, unknown>)['MediaRecorder'] = opts.recorder === false ? undefined : class {};
 
     TestBed.configureTestingModule({
       imports: [AssistantLauncherComponent, HttpClientTestingModule, RouterTestingModule.withRoutes([{ path: '**', component: PageStub }])],
@@ -75,7 +80,7 @@ describe('AssistantLauncherComponent', () => {
     fixture = TestBed.createComponent(AssistantLauncherComponent);
     el = fixture.nativeElement;
     fixture.detectChanges();
-    http.expectOne(`${BASE}/status`).flush({ ok: true, message: '', data: { enabled: opts.enabled ?? true, model: 'm' } });
+    http.expectOne(`${BASE}/status`).flush({ ok: true, message: '', data: { enabled: opts.enabled ?? true, model: 'm', ...(opts.voice ? { voice: opts.voice } : {}) } });
     await settle();
   }
 
@@ -101,6 +106,8 @@ describe('AssistantLauncherComponent', () => {
 
   afterEach(() => {
     http.verify();
+    localStorage.removeItem(VOICE_MODE_KEY);
+    (window as unknown as Record<string, unknown>)['MediaRecorder'] = originalMediaRecorder;
     sessionStorage.clear();
     localStorage.removeItem(NOTICE_KEY);
     document.body.classList.remove('assistant-open');
@@ -416,6 +423,121 @@ describe('AssistantLauncherComponent', () => {
       expect(q('#assistant-action-status-a1')!.textContent).toContain('Tu carrito cambió desde la propuesta');
       expect(q('#assistant-confirm-a1')).toBeNull();
       expect(q('#assistant-reject-a1')).toBeNull();
+    });
+  });
+
+  describe('voice (SPEC 24)', () => {
+    const VOICE = { stt: true, tts: true };
+
+    it('shows no voice control when the server says the voice is off or does not mention it', async () => {
+      for (const voice of [undefined, { stt: false, tts: false }]) {
+        TestBed.resetTestingModule();
+        await setup({ voice });
+        await openPanel();
+        expect(q('#assistant-mic')).toBeNull();
+        expect(q('#assistant-voice-mode')).toBeNull();
+        expect(q('.assistant-listen')).toBeNull();
+      }
+    });
+
+    it('shows the microphone and the voice-mode switch, both with an accessible name', async () => {
+      await setup({ voice: VOICE });
+      await openPanel();
+      const mic = q('#assistant-mic')!;
+      expect(mic.getAttribute('aria-label')).toBe('Grabar un mensaje de voz');
+      expect(mic.getAttribute('aria-pressed')).toBe('false');
+      const mode = q('#assistant-voice-mode')!;
+      expect(mode.getAttribute('aria-label')).toContain('Modo voz');
+      expect(mode.getAttribute('aria-pressed')).toBe('false');
+    });
+
+    it('hides the microphone in a browser that cannot record, but keeps listening', async () => {
+      await setup({ voice: VOICE, recorder: false });
+      await openPanel();
+      expect(q('#assistant-mic')).toBeNull();
+      expect(q('#assistant-voice-mode')).not.toBeNull();
+    });
+
+    it('does not ask for the microphone when the panel opens', async () => {
+      const getUserMedia = jasmine.createSpy('getUserMedia');
+      spyOnProperty(navigator, 'mediaDevices', 'get').and.returnValue({ getUserMedia } as unknown as MediaDevices);
+      await setup({ voice: VOICE });
+      await openPanel();
+      expect(getUserMedia).not.toHaveBeenCalled();
+    });
+
+    it('the voice-mode switch toggles aria-pressed and is remembered', async () => {
+      await setup({ voice: VOICE });
+      await openPanel();
+      q('#assistant-voice-mode')!.click();
+      await settle();
+      expect(q('#assistant-voice-mode')!.getAttribute('aria-pressed')).toBe('true');
+      expect(localStorage.getItem(VOICE_MODE_KEY)).toBe('on');
+    });
+
+    it('with voice mode off every reply has an Escuchar button; turning the mode on takes it away', async () => {
+      await setup({ voice: VOICE });
+      await openPanel();
+      q<HTMLTextAreaElement>('#assistant-input')!.value = 'hola';
+      q<HTMLTextAreaElement>('#assistant-input')!.dispatchEvent(new Event('input'));
+      q<HTMLFormElement>('form')!.dispatchEvent(new Event('submit'));
+      await sendReply({ reply: 'Hola, ¿qué buscas?' });
+
+      const listen = q('.assistant-listen')!;
+      expect(listen.getAttribute('aria-label')).toBe('Escuchar esta respuesta');
+      expect(q('[data-role="assistant"]')!.textContent).toContain('Hola, ¿qué buscas?'); // the text is still there
+
+      q('#assistant-voice-mode')!.click();
+      await settle();
+      expect(q('.assistant-listen')).toBeNull();
+    });
+
+    it('shows the recording indicator with a Cancelar button and announces "Grabando"', async () => {
+      await setup({ voice: VOICE });
+      await openPanel();
+      const svc = TestBed.inject(AssistantService);
+      svc.voice.state.set('recording');
+      await settle();
+
+      expect(q('#assistant-recording')!.textContent).toContain('Grabando');
+      expect(q('#assistant-recording-time')!.textContent).toContain('0:00 / 0:30');
+      expect(q('#assistant-voice-status')!.textContent).toContain('Grabando');
+      expect(q('#assistant-mic')!.getAttribute('aria-label')).toBe('Detener la grabación y enviar');
+
+      const cancel = spyOn(svc, 'cancelRecording');
+      q('#assistant-mic-cancel')!.click();
+      expect(cancel).toHaveBeenCalled();
+      svc.voice.state.set('idle');
+    });
+
+    it('shows the voice notice and lets it be closed, without blocking the written chat', async () => {
+      await setup({ voice: VOICE });
+      await openPanel();
+      const svc = TestBed.inject(AssistantService);
+      svc.voiceNotice.set('No pudimos usar el micrófono.');
+      await settle();
+      expect(q('#assistant-voice-notice')!.getAttribute('role')).toBe('alert');
+      expect(q<HTMLTextAreaElement>('#assistant-input')!.disabled).toBeFalse();
+
+      q('#assistant-voice-notice button')!.click();
+      await settle();
+      expect(q('#assistant-voice-notice')).toBeNull();
+    });
+
+    it('closing the panel turns the microphone off and silences the audio', async () => {
+      await setup({ voice: VOICE });
+      await openPanel();
+      const release = spyOn(TestBed.inject(AssistantService).voice, 'release').and.callThrough();
+      q('#assistant-close')!.click();
+      await settle();
+      expect(release).toHaveBeenCalled();
+    });
+
+    it('the notice mentions the voice', async () => {
+      await setup({ notice: false, voice: VOICE });
+      await openPanel();
+      expect(q('#assistant-notice')!.textContent).toContain('tu voz');
+      expect(q('#assistant-privacy-line')!.textContent).toContain('tu voz');
     });
   });
 });

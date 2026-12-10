@@ -4,6 +4,7 @@ import {
   ElementRef,
   EventEmitter,
   HostListener,
+  OnDestroy,
   OnInit,
   Output,
   ViewChild,
@@ -53,6 +54,23 @@ import { AssistantProductCardComponent } from './assistant-product-card.componen
           <h2 id="assistant-title" class="m-0 text-[16px] font-semibold">Asistente</h2>
           <span class="text-[13px] text-text-muted">Compras en Mercadito</span>
         </div>
+        <button
+          *ngIf="auth.isLoggedIn() && svc.speechAvailable()"
+          id="assistant-voice-mode"
+          type="button"
+          class="grid h-11 w-11 place-items-center rounded-[var(--radius)] transition hover:bg-surface-hover"
+          [ngClass]="svc.voiceMode() ? 'bg-surface-hover text-primary' : 'text-text-main'"
+          aria-label="Modo voz: leer las respuestas en voz alta"
+          [attr.aria-pressed]="svc.voiceMode()"
+          (click)="svc.toggleVoiceMode()"
+        >
+          <svg *ngIf="svc.voiceMode()" viewBox="0 0 24 24" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M11 5 6 9H3v6h3l5 4V5Z" /><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" />
+          </svg>
+          <svg *ngIf="!svc.voiceMode()" viewBox="0 0 24 24" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M11 5 6 9H3v6h3l5 4V5Z" /><path d="m16 9.5 5 5M21 9.5l-5 5" />
+          </svg>
+        </button>
         <button
           *ngIf="auth.isLoggedIn() && !svc.isEmpty()"
           id="assistant-new"
@@ -112,7 +130,7 @@ import { AssistantProductCardComponent } from './assistant-product-card.componen
         </svg>
         <h3 class="ui-h2 mt-1 !text-2xl">Antes de empezar</h3>
         <p class="m-0 max-w-[30ch] text-[15px] text-text-muted">
-          Tus mensajes se envían a OpenAI para generar las respuestas del asistente.
+          Tus mensajes y tu voz se envían a OpenAI para generar las respuestas del asistente. El audio no se guarda.
           <a routerLink="/privacidad" target="_blank" class="ui-link">Política de privacidad</a>
         </p>
         <button id="assistant-notice-accept" type="button" class="ui-btn mt-2.5 !px-8" (click)="acceptNotice()">
@@ -159,6 +177,27 @@ import { AssistantProductCardComponent } from './assistant-product-card.componen
               </span>
               <div class="flex min-w-0 flex-1 flex-col gap-3">
                 <p *ngIf="e.text" class="m-0 whitespace-pre-wrap break-words text-[15px] leading-relaxed">{{ e.text }}</p>
+                <!-- Audio on demand: with voice mode on the reply plays by itself and only a blocked autoplay shows the button -->
+                <button
+                  *ngIf="e.text && svc.speechAvailable() && svc.voice.speakingKey() === i"
+                  type="button"
+                  class="assistant-stop ui-btn ui-btn-ghost ui-btn-sm self-start !text-sm"
+                  aria-label="Detener el audio"
+                  (click)="svc.stopListening()"
+                >
+                  <svg viewBox="0 0 24 24" class="h-4 w-4" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1.5" /></svg>
+                  Detener
+                </button>
+                <button
+                  *ngIf="e.text && svc.speechAvailable() && svc.voice.speakingKey() !== i && (!svc.voiceMode() || svc.autoplayBlocked().has(i))"
+                  type="button"
+                  class="assistant-listen ui-btn ui-btn-ghost ui-btn-sm self-start !text-sm"
+                  aria-label="Escuchar esta respuesta"
+                  (click)="svc.listen(i)"
+                >
+                  <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5Z" /><path d="M15.5 8.5a5 5 0 0 1 0 7" /></svg>
+                  Escuchar
+                </button>
                 <app-assistant-product-card
                   *ngFor="let p of e.products"
                   [product]="p"
@@ -216,6 +255,27 @@ import { AssistantProductCardComponent } from './assistant-product-card.componen
           </div>
         </div>
 
+        <!-- The state of the voice is announced; the running clock is not (it would be read every second) -->
+        <p id="assistant-voice-status" class="sr-only" role="status" aria-live="polite">{{ voiceAnnouncement() }}</p>
+        <div
+          *ngIf="svc.voiceNotice() as notice"
+          id="assistant-voice-notice"
+          class="mx-4 mb-2 flex flex-none items-start gap-2 rounded-[var(--radius)] border border-danger-border bg-danger-bg px-3.5 py-2.5 text-sm text-danger"
+          role="alert"
+        >
+          <span class="min-w-0 flex-1">{{ notice }}</span>
+          <button type="button" class="font-semibold underline" aria-label="Cerrar aviso de voz" (click)="svc.dismissVoiceNotice()">Cerrar</button>
+        </div>
+        <div
+          *ngIf="svc.voice.state() === 'recording'"
+          id="assistant-recording"
+          class="mx-4 mb-2 flex flex-none items-center gap-3 rounded-[var(--radius)] border-2 border-primary bg-surface px-3.5 py-2.5 text-sm"
+        >
+          <span class="assistant-rec-dot" aria-hidden="true"></span>
+          <span class="flex-1 font-semibold" aria-hidden="true">Grabando <span id="assistant-recording-time">{{ clock() }}</span></span>
+          <button id="assistant-mic-cancel" type="button" class="ui-btn ui-btn-ghost ui-btn-sm !text-sm" (click)="svc.cancelRecording()">Cancelar</button>
+        </div>
+
         <!-- Compositor -->
         <form class="flex-none px-4 pb-2" (submit)="submit($event)">
           <div
@@ -230,14 +290,28 @@ import { AssistantProductCardComponent } from './assistant-product-card.componen
               [placeholder]="svc.sending() ? 'Esperando la respuesta…' : 'Pregunta por un producto o pide agregarlo…'"
               aria-label="Mensaje para el asistente"
               [value]="draft()"
-              [disabled]="svc.sending()"
-              (input)="draft.set($any($event.target).value)"
+              [disabled]="svc.sending() || svc.voiceBusy()"
+              (input)="onType($any($event.target).value)"
               (keydown.enter)="onEnter($event)"
             ></textarea>
             <div class="flex items-center justify-between gap-2">
               <span class="text-[13px] text-text-muted">Enter envía · Shift+Enter, línea nueva</span>
               <div class="flex items-center gap-2.5">
                 <span id="assistant-counter" class="text-[13px]" [ngClass]="draft().length > max ? 'font-semibold text-danger' : 'text-text-muted'">{{ draft().length }}/{{ max }}</span>
+                <button
+                  *ngIf="svc.micAvailable()"
+                  id="assistant-mic"
+                  type="button"
+                  class="grid h-11 w-11 place-items-center rounded-[var(--radius)] border-2 transition disabled:cursor-not-allowed disabled:opacity-40"
+                  [ngClass]="svc.voice.state() === 'recording' ? 'border-primary bg-primary text-[color:var(--color-text-on-primary)]' : 'border-border-medium text-text-main hover:bg-surface-hover'"
+                  [attr.aria-label]="svc.voice.state() === 'recording' ? 'Detener la grabación y enviar' : 'Grabar un mensaje de voz'"
+                  [attr.aria-pressed]="svc.voice.state() === 'recording'"
+                  [disabled]="(svc.sending() || svc.voice.state() === 'transcribing') && svc.voice.state() !== 'recording'"
+                  (click)="onMic()"
+                >
+                  <svg *ngIf="svc.voice.state() !== 'recording'" viewBox="0 0 24 24" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg>
+                  <svg *ngIf="svc.voice.state() === 'recording'" viewBox="0 0 24 24" class="h-5 w-5" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1.5" /></svg>
+                </button>
                 <button
                   id="assistant-send"
                   type="submit"
@@ -254,7 +328,7 @@ import { AssistantProductCardComponent } from './assistant-product-card.componen
       </ng-container>
 
       <p id="assistant-privacy-line" class="m-0 flex-none px-5 pb-3.5 pt-1 text-center text-[13px] text-text-muted">
-        Tus mensajes se envían a OpenAI para generar las respuestas.
+        Tus mensajes y tu voz se envían a OpenAI para generar las respuestas.
         <a routerLink="/privacidad" target="_blank" class="ui-link">Privacidad</a>
       </p>
     </section>
@@ -274,13 +348,24 @@ import { AssistantProductCardComponent } from './assistant-product-card.componen
         0%, 80%, 100% { opacity: 0.3; transform: translateY(0); }
         40% { opacity: 1; transform: translateY(-3px); }
       }
+      .assistant-rec-dot {
+        width: 10px;
+        height: 10px;
+        border-radius: 9999px;
+        background: var(--color-danger, #c0392b);
+        animation: assistant-pulse 1.2s infinite ease-in-out;
+      }
+      @keyframes assistant-pulse {
+        0%, 100% { opacity: 1; }
+        50% { opacity: 0.35; }
+      }
       @media (prefers-reduced-motion: reduce) {
-        .assistant-dot { animation: none; }
+        .assistant-dot, .assistant-rec-dot { animation: none; }
       }
     `,
   ],
 })
-export class AssistantPanelComponent implements OnInit, AfterViewInit {
+export class AssistantPanelComponent implements OnInit, AfterViewInit, OnDestroy {
   svc = inject(AssistantService);
   auth = inject(AuthService);
   router = inject(Router);
@@ -315,6 +400,11 @@ export class AssistantPanelComponent implements OnInit, AfterViewInit {
     this.svc.resume();
   }
 
+  ngOnDestroy(): void {
+    // The microphone must be off and the audio silent once the panel is gone
+    this.svc.releaseVoice();
+  }
+
   ngAfterViewInit(): void {
     setTimeout(() => this.focusPrimary());
   }
@@ -326,7 +416,33 @@ export class AssistantPanelComponent implements OnInit, AfterViewInit {
 
   canSend(): boolean {
     const length = this.draft().trim().length;
-    return length > 0 && length <= this.max && !this.svc.sending();
+    return length > 0 && length <= this.max && !this.svc.sending() && !this.svc.voiceBusy();
+  }
+
+  /** mm:ss of the recording, next to the 0:30 limit */
+  clock(): string {
+    const s = this.svc.voice.elapsed();
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} / 0:30`;
+  }
+
+  /** What a screen reader hears when the voice changes state */
+  voiceAnnouncement(): string {
+    switch (this.svc.voice.state()) {
+      case 'recording': return 'Grabando';
+      case 'transcribing': return 'Transcribiendo tu mensaje';
+      case 'speaking': return 'Reproduciendo la respuesta';
+      default: return '';
+    }
+  }
+
+  onMic(): void {
+    void this.svc.toggleRecording();
+  }
+
+  /** Writing cuts the audio that is playing */
+  onType(value: string): void {
+    this.draft.set(value);
+    this.svc.stopListening();
   }
 
   submit(event: Event): void {

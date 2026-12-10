@@ -4,11 +4,14 @@ import { environment } from '../../environments/environment';
 import { AuthService } from './auth.service';
 import { CartService } from './cart.service';
 import { ToastService } from './toast.service';
+import { AssistantVoiceService, Recording, VoiceError } from './assistant-voice.service';
 import type { ProductCard } from '../components/product-card/product-card.component';
 
 export interface AssistantStatus {
   enabled: boolean;
   model: string | null;
+  /** Dictation and reading aloud (SPEC 24). Missing or false: no voice controls */
+  voice?: { stt: boolean; tts: boolean };
 }
 
 export interface PendingActionView {
@@ -48,7 +51,9 @@ interface ConversationWire {
 }
 
 export const CONVERSATION_KEY = 'mercadito_assistant_conversation';
-export const NOTICE_KEY = 'mercadito_assistant_notice_v1';
+/** v2: the notice now mentions the voice (SPEC 24), so whoever accepted v1 sees it once more */
+export const NOTICE_KEY = 'mercadito_assistant_notice_v2';
+export const VOICE_MODE_KEY = 'mercadito_assistant_voice_mode';
 export const MAX_MESSAGE_LENGTH = 1000;
 
 export const SUGGESTIONS = [
@@ -65,6 +70,15 @@ export const MSG_CART_CHANGED =
   'Tu carrito cambió desde la propuesta. Pídele al asistente que vuelva a armar el pedido.';
 export const MSG_EXPIRED = 'Esta propuesta venció.';
 export const MSG_RESOLVED = 'Ya resuelta';
+
+export const MSG_VOICE_NOT_HEARD = 'No te escuché bien, intenta de nuevo';
+export const MSG_VOICE_DENIED =
+  'No pudimos usar el micrófono. Permite el acceso en la configuración del navegador (el candado junto a la dirección) y vuelve a intentarlo. Puedes seguir escribiendo.';
+export const MSG_VOICE_NO_MIC = 'No encontramos un micrófono. Puedes seguir escribiendo.';
+export const MSG_VOICE_TRANSCRIBE_FAILED = 'No pudimos transcribir tu voz. Inténtalo de nuevo o escribe tu mensaje.';
+export const MSG_VOICE_SPEAK_FAILED = 'No pudimos reproducir la respuesta. El texto sigue aquí.';
+export const MSG_VOICE_RATE = 'Vas muy rápido con la voz. Espera unos segundos e inténtalo de nuevo.';
+export const MSG_VOICE_DAILY = 'Llegaste al límite diario de voz. Puedes seguir escribiendo; la voz vuelve mañana.';
 
 const storage = {
   get(area: 'session' | 'local', key: string): string | null {
@@ -98,6 +112,7 @@ export class AssistantService {
   private auth = inject(AuthService);
   private cart = inject(CartService);
   private toast = inject(ToastService);
+  readonly voice = inject(AssistantVoiceService);
 
   private readonly base = `${environment.apiUrl}/assistant`;
 
@@ -107,10 +122,23 @@ export class AssistantService {
   readonly entries = signal<ChatEntry[]>([]);
   readonly conversationId = signal<string | null>(storage.get('session', CONVERSATION_KEY));
   readonly noticeAccepted = signal(storage.get('local', NOTICE_KEY) === 'accepted');
+  /** Voice mode: every reply is read aloud when it arrives */
+  readonly voiceMode = signal(storage.get('local', VOICE_MODE_KEY) === 'on');
+  /** A message about the voice (permission, errors). The chat keeps working whatever it says */
+  readonly voiceNotice = signal<string | null>(null);
+  /** The daily cap was reached: the microphone and the audio stay off until tomorrow */
+  readonly voiceCapped = signal(false);
+  /** Replies whose automatic audio the browser blocked: they get their "Escuchar" button */
+  readonly autoplayBlocked = signal<ReadonlySet<number>>(new Set());
 
   /** The button only exists when the backend says the assistant is on */
   readonly enabled = computed(() => this.status()?.enabled === true);
   readonly isEmpty = computed(() => this.entries().length === 0);
+  /** The mic needs the server's dictation, a browser that can record and no daily cap reached */
+  readonly micAvailable = computed(() => this.status()?.voice?.stt === true && !this.voiceCapped() && this.voice.supported());
+  readonly speechAvailable = computed(() => this.status()?.voice?.tts === true && !this.voiceCapped());
+  /** Recording or transcribing: the text box waits */
+  readonly voiceBusy = computed(() => this.voice.state() === 'recording' || this.voice.state() === 'transcribing');
 
   private lastMessage: string | null = null;
   private resumedFor: string | null = null;
@@ -134,7 +162,7 @@ export class AssistantService {
     this.http.get<ApiResponse<AssistantStatus>>(`${this.base}/status`).subscribe({
       next: (res) => this.status.set(res.data),
       // If the status cannot be read the button stays hidden: the app looks as it did before
-      error: () => this.status.set({ enabled: false, model: null }),
+      error: () => this.status.set({ enabled: false, model: null, voice: { stt: false, tts: false } }),
     });
   }
 
@@ -152,6 +180,11 @@ export class AssistantService {
   acceptNotice(): void {
     storage.set('local', NOTICE_KEY, 'accepted');
     this.noticeAccepted.set(true);
+  }
+
+  /** Closing the panel turns the microphone off and silences the audio */
+  releaseVoice(): void {
+    this.voice.release();
   }
 
   // ---------- Conversation ----------
@@ -177,12 +210,18 @@ export class AssistantService {
     this.lastMessage = null;
     this.resumedFor = null;
     this.sending.set(false);
+    this.autoplayBlocked.set(new Set());
+    this.voiceNotice.set(null);
+    this.voice.release();
     storage.remove('session', CONVERSATION_KEY);
   }
 
   send(raw: string): void {
     const text = raw.trim();
     if (!text || text.length > MAX_MESSAGE_LENGTH || this.sending()) return;
+    // Sending a message cuts the audio in progress; in voice mode the tap also lets the next reply play by itself
+    this.voice.stopSpeaking();
+    if (this.voiceMode() && this.speechAvailable()) this.voice.unlock();
     this.entries.update((e) => [...e, { kind: 'user', text }]);
     this.deliver(text, true);
   }
@@ -217,6 +256,9 @@ export class AssistantService {
             },
           ]);
           this.sending.set(false);
+          if (this.voiceMode() && this.speechAvailable()) {
+            this.listen(this.entries().length - 1, true);
+          }
         },
         error: (err: HttpErrorResponse) => {
           // The stored conversation expired: the message goes into a new one, silently
@@ -230,6 +272,108 @@ export class AssistantService {
           this.sending.set(false);
         },
       });
+  }
+
+  // ---------- Voice (SPEC 24) ----------
+
+  toggleVoiceMode(): void {
+    const on = !this.voiceMode();
+    this.voiceMode.set(on);
+    storage.set('local', VOICE_MODE_KEY, on ? 'on' : 'off');
+    if (on) this.voice.unlock();
+    else this.voice.stopSpeaking();
+  }
+
+  dismissVoiceNotice(): void {
+    this.voiceNotice.set(null);
+    this.voice.clearError();
+  }
+
+  /** The mic button: a tap starts recording, the next one stops it and sends what was said */
+  async toggleRecording(): Promise<void> {
+    if (this.voice.state() === 'recording') {
+      const recording = await this.voice.stop();
+      if (recording) await this.sendRecording(recording);
+      return;
+    }
+    if (!this.micAvailable() || this.sending() || this.voiceBusy()) return;
+    this.voiceNotice.set(null);
+    this.voice.clearError();
+    // The permission prompt appears here, on the first tap, never when the panel opens
+    if (this.voiceMode()) this.voice.unlock();
+    try {
+      await this.voice.start((recording) => void this.sendRecording(recording));
+    } catch (error) {
+      this.voiceFailed(error);
+    }
+  }
+
+  cancelRecording(): void {
+    this.voice.cancel();
+  }
+
+  /** Recording -> text -> the same send() as a typed message: tools, limits and confirmations are the usual ones */
+  private async sendRecording(recording: Recording): Promise<void> {
+    try {
+      const text = await this.voice.transcribe(recording);
+      if (text.length < 2) {
+        this.voiceNotice.set(MSG_VOICE_NOT_HEARD);
+        this.voice.clearError();
+        return;
+      }
+      this.send(text.slice(0, MAX_MESSAGE_LENGTH));
+    } catch (error) {
+      this.voiceFailed(error);
+    }
+  }
+
+  /** Reads one reply aloud. Only the reply's text: cards and actions are not read (the server adds the confirm phrase) */
+  listen(index: number, automatic = false): void {
+    const entry = this.entries()[index];
+    if (!entry || entry.kind !== 'assistant' || !entry.text.trim() || !this.speechAvailable()) return;
+    this.voiceNotice.set(null);
+    this.voice.speak(entry.text, entry.actions.length > 0, index).catch((error) => {
+      if (automatic && error instanceof VoiceError && error.code === 'blocked') {
+        // The browser did not allow audio that did not start from a tap: the reply gets its Escuchar button
+        this.autoplayBlocked.update((set) => new Set(set).add(index));
+        this.voice.clearError();
+        return;
+      }
+      this.voiceFailed(error, true);
+    });
+  }
+
+  stopListening(): void {
+    this.voice.stopSpeaking();
+  }
+
+  private voiceFailed(error: unknown, speaking = false): void {
+    const code = error instanceof VoiceError ? error.code : 'failed';
+    switch (code) {
+      case 'cancelled':
+        break;
+      case 'denied':
+        this.voiceNotice.set(MSG_VOICE_DENIED);
+        break;
+      case 'no-mic':
+        this.voiceNotice.set(MSG_VOICE_NO_MIC);
+        break;
+      case 'daily':
+        // Microphone and audio go off for today; the written chat is untouched
+        this.voiceCapped.set(true);
+        this.voice.stopSpeaking();
+        this.voiceNotice.set(MSG_VOICE_DAILY);
+        break;
+      case 'rate':
+        this.voiceNotice.set(MSG_VOICE_RATE);
+        break;
+      case 'offline':
+        this.voiceNotice.set(MSG_OFFLINE);
+        break;
+      default:
+        this.voiceNotice.set(speaking ? MSG_VOICE_SPEAK_FAILED : MSG_VOICE_TRANSCRIBE_FAILED);
+    }
+    this.voice.clearError();
   }
 
   private errorEntry(err: HttpErrorResponse): ChatEntry {

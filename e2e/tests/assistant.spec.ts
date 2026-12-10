@@ -49,12 +49,12 @@ test.describe('Shopping assistant (API)', () => {
     // The status is public (SPEC 10): the UI needs it to decide whether to show the button
     const anon = await request.get(`${API}/assistant/status`);
     expect(anon.status()).toBe(200);
-    expect((await anon.json()).data).toEqual({ enabled: true, model: 'fake' });
+    expect((await anon.json()).data).toEqual({ enabled: true, model: 'fake', voice: { stt: true, tts: true } });
     expect((await request.post(`${API}/assistant/messages`, { data: { message: 'hola' } })).status()).toBe(401);
 
     const token = await newBuyerToken(request);
     const status = await request.get(`${API}/assistant/status`, { headers: authHeader(token) });
-    expect((await status.json()).data).toEqual({ enabled: true, model: 'fake' });
+    expect((await status.json()).data).toEqual({ enabled: true, model: 'fake', voice: { stt: true, tts: true } });
   });
 
   test('"agrega 2 ..." proposes an action, the cart stays empty until it is confirmed', async ({ request }) => {
