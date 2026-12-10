@@ -5,7 +5,7 @@ import { loginViaUi } from '../support/ui';
 // The backend runs with LLM_PROVIDER=fake (a scripted model, no OpenAI) and EMBEDDINGS_PROVIDER=fake:
 //   "agrega 2 <palabra>" -> proposes add_to_cart · "hazme el pedido" -> proposes checkout · "carrito" -> reads the cart
 
-const NOTICE_KEY = 'mercadito_assistant_notice_v1';
+const NOTICE_KEY = 'mercadito_assistant_notice_v2';
 const CONVERSATION_KEY = 'mercadito_assistant_conversation';
 
 type Api = Parameters<typeof seedProduct>[0];

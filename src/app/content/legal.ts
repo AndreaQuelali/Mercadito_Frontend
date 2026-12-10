@@ -89,6 +89,7 @@ export const PRIVACY_DOC: LegalDoc = {
       title: 'Asistente de Mercadito',
       paragraphs: [
         'Las preguntas que escribes al asistente se procesan con un servicio de inteligencia artificial para responderte. No incluyas datos sensibles en esos mensajes.',
+        'Si usas la voz del asistente, tu grabación se envía a OpenAI para transcribirla a texto y las respuestas se envían a OpenAI para convertirlas en audio. El audio no se guarda en Mercadito: se procesa en memoria durante la petición y no se registra ni su contenido ni su transcripción en nuestros registros. La voz es opcional: el asistente funciona igual escribiendo.',
       ],
     },
     {

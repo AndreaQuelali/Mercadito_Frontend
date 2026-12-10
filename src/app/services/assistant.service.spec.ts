@@ -8,13 +8,19 @@ import {
   MSG_CART_CHANGED,
   MSG_EXPIRED,
   MSG_RESOLVED,
+  MSG_VOICE_DAILY,
+  MSG_VOICE_DENIED,
+  MSG_VOICE_NOT_HEARD,
   NOTICE_KEY,
+  VOICE_MODE_KEY,
 } from './assistant.service';
+import { VoiceError } from './assistant-voice.service';
 import { AuthService } from './auth.service';
 import { CartService } from './cart.service';
 import { ToastService } from './toast.service';
 import { environment } from '../../environments/environment';
 
+type ChatEntryForTest = import('./assistant.service').ChatEntry;
 const BASE = `${environment.apiUrl}/assistant`;
 const ID = '11111111-1111-4111-8111-111111111111';
 const ACTION = {
@@ -42,6 +48,7 @@ describe('AssistantService', () => {
   function setup(opts: { stored?: string; logged?: boolean } = {}) {
     sessionStorage.clear();
     localStorage.removeItem(NOTICE_KEY);
+    localStorage.removeItem(VOICE_MODE_KEY);
     if (opts.stored) sessionStorage.setItem(CONVERSATION_KEY, opts.stored);
     loggedIn = signal(opts.logged ?? true);
     cartLoad = jasmine.createSpy('load').and.returnValue(of({ id: 1, items: [] }));
@@ -351,6 +358,226 @@ describe('AssistantService', () => {
       withAction();
       svc.markExpired('a1');
       expect(stateOf()?.state).toBe('expired');
+    });
+  });
+
+  describe('voice (SPEC 24)', () => {
+    const VOICE_ON = { ok: true, message: '', data: { enabled: true, model: 'm', voice: { stt: true, tts: true } } };
+    const RECORDING = { blob: new Blob(['x'], { type: 'audio/webm' }), seconds: 3 };
+    let speak: jasmine.Spy;
+    let stopSpeaking: jasmine.Spy;
+
+    function setupVoice(opts: { status?: object; supported?: boolean; mode?: boolean } = {}) {
+      setup();
+      if (opts.mode) localStorage.setItem(VOICE_MODE_KEY, 'on');
+      // The mode is read when the service is created: rebuild the signal the way the page load would
+      if (opts.mode) svc.voiceMode.set(true);
+      spyOn(svc.voice, 'supported').and.returnValue(opts.supported ?? true);
+      speak = spyOn(svc.voice, 'speak').and.returnValue(Promise.resolve());
+      stopSpeaking = spyOn(svc.voice, 'stopSpeaking').and.callThrough();
+      spyOn(svc.voice, 'unlock');
+      svc.loadStatus();
+      http.expectOne(`${BASE}/status`).flush(opts.status ?? VOICE_ON);
+    }
+
+    /** Lets the promises of the recording flow settle */
+    const flushPromises = async () => {
+      for (let i = 0; i < 5; i++) await Promise.resolve();
+    };
+
+    afterEach(() => localStorage.removeItem(VOICE_MODE_KEY));
+
+    it('the controls exist only when the server, the browser and the daily cap allow them', () => {
+      setupVoice();
+      expect(svc.micAvailable()).toBeTrue();
+      expect(svc.speechAvailable()).toBeTrue();
+
+      svc.voiceCapped.set(true);
+      expect(svc.micAvailable()).toBeFalse();
+      expect(svc.speechAvailable()).toBeFalse();
+    });
+
+    it('no voice in the status (older server, assistant or voice off) means no controls', () => {
+      setupVoice({ status: { ok: true, message: '', data: { enabled: true, model: 'm' } } });
+      expect(svc.micAvailable()).toBeFalse();
+      expect(svc.speechAvailable()).toBeFalse();
+    });
+
+    it('a browser that cannot record has no microphone but can still listen', () => {
+      setupVoice({ supported: false });
+      expect(svc.micAvailable()).toBeFalse();
+      expect(svc.speechAvailable()).toBeTrue();
+    });
+
+    it('the privacy notice has its own key: whoever accepted the old one sees it again', () => {
+      expect(NOTICE_KEY).toBe('mercadito_assistant_notice_v2');
+      localStorage.setItem('mercadito_assistant_notice_v1', 'accepted');
+      setup();
+      expect(svc.noticeAccepted()).toBeFalse();
+      localStorage.removeItem('mercadito_assistant_notice_v1');
+    });
+
+    it('tap, speak, tap: the transcription goes through the normal message route', async () => {
+      setupVoice();
+      const start = spyOn(svc.voice, 'start').and.callFake(async () => svc.voice.state.set('recording'));
+      spyOn(svc.voice, 'stop').and.callFake(async () => RECORDING);
+      spyOn(svc.voice, 'transcribe').and.returnValue(Promise.resolve('agrega 2 tomates'));
+
+      await svc.toggleRecording();
+      expect(start).toHaveBeenCalled();
+      await svc.toggleRecording();
+      await flushPromises();
+
+      const req = http.expectOne(`${BASE}/messages`);
+      expect(req.request.body.message).toBe('agrega 2 tomates');
+      expect(svc.entries()[0]).toEqual({ kind: 'user', text: 'agrega 2 tomates' });
+      req.flush(reply({ reply: 'Listo' }));
+      expect(svc.entries()[1].kind).toBe('assistant');
+    });
+
+    it('a transcript like "sí, confirma" is only a message: nothing calls confirm or reject', async () => {
+      setupVoice();
+      spyOn(svc.voice, 'start').and.callFake(async () => svc.voice.state.set('recording'));
+      spyOn(svc.voice, 'stop').and.callFake(async () => RECORDING);
+      spyOn(svc.voice, 'transcribe').and.returnValue(Promise.resolve('sí, confirma y paga'));
+      svc.entries.set([{ kind: 'assistant', text: 'Propuse esto', products: [], actions: [{ ...ACTION, state: 'pending' }] }]);
+
+      await svc.toggleRecording();
+      await svc.toggleRecording();
+      await flushPromises();
+
+      http.expectOne(`${BASE}/messages`).flush(reply());
+      http.expectNone(`${BASE}/actions/a1/confirm`);
+      http.expectNone(`${BASE}/actions/a1/reject`);
+      expect(cartLoad).not.toHaveBeenCalled();
+      const action = (svc.entries()[0] as Extract<ChatEntryForTest, { kind: 'assistant' }>).actions[0];
+      expect(action.state).toBe('pending');
+    });
+
+    it('a transcription with less than 2 characters sends nothing and says so', async () => {
+      setupVoice();
+      spyOn(svc.voice, 'start').and.callFake(async () => svc.voice.state.set('recording'));
+      spyOn(svc.voice, 'stop').and.callFake(async () => RECORDING);
+      spyOn(svc.voice, 'transcribe').and.returnValue(Promise.resolve('a'));
+
+      await svc.toggleRecording();
+      await svc.toggleRecording();
+      await flushPromises();
+
+      http.expectNone(`${BASE}/messages`);
+      expect(svc.voiceNotice()).toBe(MSG_VOICE_NOT_HEARD);
+      expect(svc.entries().length).toBe(0);
+    });
+
+    it('a denied permission shows how to enable it and leaves the written chat working', async () => {
+      setupVoice();
+      spyOn(svc.voice, 'start').and.returnValue(Promise.reject(new VoiceError('denied')));
+      await svc.toggleRecording();
+      expect(svc.voiceNotice()).toBe(MSG_VOICE_DENIED);
+
+      svc.send('hola');
+      http.expectOne(`${BASE}/messages`).flush(reply());
+      expect(svc.entries().length).toBe(2);
+    });
+
+    it('a failed transcription keeps the chat working and shows a notice', async () => {
+      setupVoice();
+      spyOn(svc.voice, 'start').and.callFake(async () => svc.voice.state.set('recording'));
+      spyOn(svc.voice, 'stop').and.callFake(async () => RECORDING);
+      spyOn(svc.voice, 'transcribe').and.returnValue(Promise.reject(new VoiceError('unavailable')));
+      await svc.toggleRecording();
+      await svc.toggleRecording();
+      await flushPromises();
+      expect(svc.voiceNotice()).toContain('No pudimos transcribir');
+      expect(svc.micAvailable()).toBeTrue();
+    });
+
+    it('the daily cap turns the microphone and the audio off with a notice', async () => {
+      setupVoice();
+      spyOn(svc.voice, 'start').and.callFake(async () => svc.voice.state.set('recording'));
+      spyOn(svc.voice, 'stop').and.callFake(async () => RECORDING);
+      spyOn(svc.voice, 'transcribe').and.returnValue(Promise.reject(new VoiceError('daily')));
+      await svc.toggleRecording();
+      await svc.toggleRecording();
+      await flushPromises();
+      expect(svc.voiceCapped()).toBeTrue();
+      expect(svc.voiceNotice()).toBe(MSG_VOICE_DAILY);
+      expect(svc.micAvailable()).toBeFalse();
+      expect(svc.speechAvailable()).toBeFalse();
+    });
+
+    it('with voice mode on, a reply is read aloud when it arrives, with the pending-actions flag', () => {
+      setupVoice({ mode: true });
+      svc.send('agrega 2 tomates');
+      http.expectOne(`${BASE}/messages`).flush(reply({ reply: 'Te propongo esto', pendingActions: [ACTION] }));
+      expect(speak).toHaveBeenCalledOnceWith('Te propongo esto', true, 1);
+    });
+
+    it('with voice mode off, a reply is not read by itself; listen() reads it on demand', () => {
+      setupVoice();
+      svc.send('hola');
+      http.expectOne(`${BASE}/messages`).flush(reply({ reply: 'Hola, ¿qué buscas?' }));
+      expect(speak).not.toHaveBeenCalled();
+
+      svc.listen(1);
+      expect(speak).toHaveBeenCalledOnceWith('Hola, ¿qué buscas?', false, 1);
+    });
+
+    it('only the text of the reply is read: nothing is spoken for an entry without text or for a user entry', () => {
+      setupVoice();
+      svc.entries.set([
+        { kind: 'user', text: 'hola' },
+        { kind: 'assistant', text: '', products: [], actions: [{ ...ACTION, state: 'pending' }] },
+      ]);
+      svc.listen(0);
+      svc.listen(1);
+      expect(speak).not.toHaveBeenCalled();
+    });
+
+    it('a browser that blocks the automatic audio leaves that reply with its Escuchar button', async () => {
+      setupVoice({ mode: true });
+      speak.and.returnValue(Promise.reject(new VoiceError('blocked')));
+      svc.send('hola');
+      http.expectOne(`${BASE}/messages`).flush(reply());
+      await flushPromises();
+      expect(svc.autoplayBlocked().has(1)).toBeTrue();
+      expect(svc.voiceNotice()).toBeNull();
+    });
+
+    it('a failed synthesis shows a notice and the text stays', async () => {
+      setupVoice();
+      svc.entries.set([{ kind: 'assistant', text: 'Hola', products: [], actions: [] }]);
+      speak.and.returnValue(Promise.reject(new VoiceError('unavailable')));
+      svc.listen(0);
+      await flushPromises();
+      expect(svc.voiceNotice()).toContain('No pudimos reproducir');
+      expect(svc.entries().length).toBe(1);
+    });
+
+    it('sending a message cuts the audio in progress', () => {
+      setupVoice();
+      svc.send('hola');
+      expect(stopSpeaking).toHaveBeenCalled();
+      http.expectOne(`${BASE}/messages`).flush(reply());
+    });
+
+    it('toggling the voice mode is remembered and silences the audio when it is turned off', () => {
+      setupVoice();
+      svc.toggleVoiceMode();
+      expect(svc.voiceMode()).toBeTrue();
+      expect(localStorage.getItem(VOICE_MODE_KEY)).toBe('on');
+      svc.toggleVoiceMode();
+      expect(svc.voiceMode()).toBeFalse();
+      expect(localStorage.getItem(VOICE_MODE_KEY)).toBe('off');
+      expect(stopSpeaking).toHaveBeenCalled();
+    });
+
+    it('logging out releases the microphone and the audio', () => {
+      setupVoice();
+      const release = spyOn(svc.voice, 'release');
+      loggedIn.set(false);
+      tick();
+      expect(release).toHaveBeenCalled();
     });
   });
 });
