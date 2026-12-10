@@ -1,0 +1,33 @@
+name: Publish image
+
+# Manual: the API address is baked into the bundle, so say which one this image is for.
+on:
+  workflow_dispatch:
+    inputs:
+      api_url:
+        description: Public URL of the backend, e.g. https://api.mercadito.example
+        required: true
+      tag:
+        description: Image tag (default is the commit)
+        required: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push
+        run: |
+          IMAGE=ghcr.io/${{ github.repository_owner }}/mercadito-frontend
+          TAG="${{ inputs.tag || github.sha }}"
+          docker build --build-arg API_URL="${{ inputs.api_url }}" -t "$IMAGE:$TAG" -t "$IMAGE:latest" .
+          docker push "$IMAGE:$TAG"
+          docker push "$IMAGE:latest"

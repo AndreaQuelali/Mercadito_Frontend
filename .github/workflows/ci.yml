@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches: [develop, main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run test:ci
+      - run: npm run build
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build --build-arg API_URL=https://api.example.com -t mercadito-frontend:ci .
+
+  # End-to-end needs the backend repository next to this one (docker-compose.e2e.yaml lives there).
+  # It is a separate private repo: add a read-only token as the BACKEND_REPO_TOKEN secret.
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: Mercadito_Frontend
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/Mercadito_Backend
+          token: ${{ secrets.BACKEND_REPO_TOKEN }}
+          path: Mercadito_Backend
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+        working-directory: Mercadito_Backend
+      - run: npm ci
+        working-directory: Mercadito_Frontend
+      - run: npx playwright install --with-deps chromium
+        working-directory: Mercadito_Frontend
+      - run: npm run e2e
+        working-directory: Mercadito_Frontend
