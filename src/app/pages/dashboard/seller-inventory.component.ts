@@ -441,7 +441,7 @@ export class SellerInventoryComponent implements OnInit {
   /** Cream text on every badge but "Stock bajo", whose maize needs dark text to be readable */
   stateClasses(stock: number): string {
     return {
-      out: 'bg-danger text-[color:var(--color-text-on-primary)]',
+      out: 'bg-danger text-[color:var(--color-text-on-danger)]',
       low: 'bg-secondary text-[color:var(--color-text-on-secondary)]',
       ok: 'bg-accent-green text-[color:var(--color-text-on-primary)]',
     }[this.stateOf(stock)];

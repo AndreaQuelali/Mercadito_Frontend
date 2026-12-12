@@ -68,6 +68,9 @@ export default defineConfig({
         // Shopping assistant without OpenAI: a scripted model (SPEC 09)
         LLM_PROVIDER: 'fake',
         ASSISTANT_RATE_LIMIT_PER_MIN: '30',
+        // Abuse limits (SPEC 23) must not get in the way of a test run that logs in from one machine
+        GLOBAL_RATE_LIMIT_PER_MIN: '100000',
+        AUTH_RATE_LIMIT_PER_MIN: '100000',
       },
     },
     {

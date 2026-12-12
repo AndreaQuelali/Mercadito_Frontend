@@ -1,9 +1,9 @@
-import { Component, ElementRef, OnInit, ViewChild, computed, effect, inject, signal } from '@angular/core';
+import { Component, ComponentRef, ElementRef, OnDestroy, OnInit, ViewChild, ViewContainerRef, computed, effect, inject, signal, untracked } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { NavigationEnd, Router } from '@angular/router';
 import { filter } from 'rxjs/operators';
 import { AssistantService } from '../../services/assistant.service';
-import { AssistantPanelComponent } from './assistant-panel.component';
+import type { AssistantPanelComponent } from './assistant-panel.component';
 
 /** Pages that show the buying navbar and, with it, the assistant */
 const MARKETPLACE_PATH = /^\/(home|products|product\/[^/]+|cart|checkout|orders)\/?$/;
@@ -16,7 +16,7 @@ export function isMarketplacePath(url: string): boolean {
 @Component({
   selector: 'app-assistant-launcher',
   standalone: true,
-  imports: [CommonModule, AssistantPanelComponent],
+  imports: [CommonModule],
   template: `
     <ng-container *ngIf="visible()">
       <button
@@ -35,15 +35,19 @@ export function isMarketplacePath(url: string): boolean {
           <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z" stroke-linecap="round" stroke-linejoin="round" />
         </svg>
       </button>
-      <app-assistant-panel *ngIf="svc.open()" (close)="close()"></app-assistant-panel>
     </ng-container>
+    <!-- The panel (the heaviest part of the assistant) is downloaded the first time it opens -->
+    <ng-template #panelHost></ng-template>
   `,
 })
-export class AssistantLauncherComponent implements OnInit {
+export class AssistantLauncherComponent implements OnInit, OnDestroy {
   svc = inject(AssistantService);
   private router = inject(Router);
 
   @ViewChild('launcher') launcher?: ElementRef<HTMLButtonElement>;
+  @ViewChild('panelHost', { read: ViewContainerRef, static: true }) private host!: ViewContainerRef;
+  private panelRef?: ComponentRef<AssistantPanelComponent>;
+  private loadingPanel = false;
 
   private url = signal(this.router.url);
   readonly visible = computed(() => this.svc.enabled() && isMarketplacePath(this.url()));
@@ -55,8 +59,33 @@ export class AssistantLauncherComponent implements OnInit {
 
     effect(() => {
       // On large screens the page makes room for the panel instead of sitting under it
-      document.body.classList.toggle('assistant-open', this.visible() && this.svc.open());
+      const show = this.visible() && this.svc.open();
+      document.body.classList.toggle('assistant-open', show);
+      untracked(() => void this.syncPanel(show));
     });
+  }
+
+  private async syncPanel(show: boolean): Promise<void> {
+    if (!show) {
+      this.panelRef?.destroy();
+      this.panelRef = undefined;
+      return;
+    }
+    if (this.panelRef || this.loadingPanel) return;
+    this.loadingPanel = true;
+    try {
+      const { AssistantPanelComponent } = await import('./assistant-panel.component');
+      // The person may have closed it while the file was downloading
+      if (!(this.visible() && this.svc.open()) || this.panelRef) return;
+      this.panelRef = this.host.createComponent(AssistantPanelComponent);
+      this.panelRef.instance.close.subscribe(() => this.close());
+    } finally {
+      this.loadingPanel = false;
+    }
+  }
+
+  ngOnDestroy(): void {
+    this.panelRef?.destroy();
   }
 
   ngOnInit(): void {

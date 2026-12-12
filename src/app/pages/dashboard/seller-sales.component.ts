@@ -240,16 +240,17 @@ export class SellerSalesComponent implements OnInit {
     return `${fmt(from)} – ${fmt(to)}`;
   }
 
-  /** One color per status, all with cream text; cancelled is solid red so it reads on the panel */
+  /** One color per status. Cream text on all but maize and turquesa, which need dark text to reach 4.5:1 (SPEC 23) */
   badgeClass(key: SalesStatus): string {
     const onColor = 'text-[color:var(--color-text-on-primary)]';
+    const onLight = 'text-[color:var(--color-text-on-secondary)]';
     return {
-      pending: 'bg-secondary ' + onColor,
+      pending: 'bg-secondary ' + onLight,
       paid: 'bg-[color:var(--color-bg-inverse)] text-[color:var(--color-text-on-inverse)]',
-      confirmed: 'bg-accent-teal ' + onColor,
+      confirmed: 'bg-accent-teal ' + onLight,
       shipped: 'bg-accent-pink ' + onColor,
       delivered: 'bg-accent-green ' + onColor,
-      cancelled: 'bg-danger ' + onColor,
+      cancelled: 'bg-danger text-[color:var(--color-text-on-danger)]',
     }[key];
   }
 

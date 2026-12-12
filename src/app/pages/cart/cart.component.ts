@@ -46,7 +46,7 @@ import { ToastService } from '../../services/toast.service';
       <aside class="lg:col-span-1">
         <div class="ui-panel lg:sticky lg:top-28 space-y-5">
           <h2 class="ui-h2">Resumen</h2>
-          <ul class="space-y-2 text-base">
+          <ul class="space-y-2 text-[1rem]">
             <li *ngFor="let item of cart.items()" class="flex justify-between gap-3">
               <span>{{ item.product.name }} × {{ item.quantity }}</span>
               <span class="shrink-0">Bs {{ (item.quantity * item.product.price) | number:'1.2-2' }}</span>

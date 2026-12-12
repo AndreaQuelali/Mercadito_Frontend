@@ -82,6 +82,11 @@ describe('AssistantLauncherComponent', () => {
   async function openPanel() {
     q('#assistant-launcher')!.click();
     await settle();
+    // The panel is a lazy chunk: wait for it to be created
+    for (let i = 0; i < 100 && !q('#assistant-panel'); i++) {
+      await new Promise((r) => setTimeout(r, 10));
+      await settle();
+    }
   }
 
   async function sendReply(body: object = {}) {
@@ -155,6 +160,10 @@ describe('AssistantLauncherComponent', () => {
       const dialog = q('#assistant-panel')!;
       expect(dialog.getAttribute('role')).toBe('dialog');
       expect(q(`#${dialog.getAttribute('aria-labelledby')}`)!.textContent).toContain('Asistente');
+      for (let i = 0; i < 100 && document.activeElement !== q('#assistant-input'); i++) {
+        await new Promise((r) => setTimeout(r, 10));
+        await settle();
+      }
       expect(document.activeElement).toBe(q('#assistant-input'));
       expect(q('#assistant-messages')!.getAttribute('aria-live')).toBe('polite');
       expect(document.body.classList.contains('assistant-open')).toBeTrue();

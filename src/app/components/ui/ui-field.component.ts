@@ -28,7 +28,7 @@ let nextId = 0;
       <label
         *ngIf="label"
         [attr.for]="fieldId"
-        class="block text-base font-semibold text-text-main mb-1.5"
+        class="block text-[1rem] font-semibold text-text-main mb-1.5"
       >
         {{ label }}
       </label>
